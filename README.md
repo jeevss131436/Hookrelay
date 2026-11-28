@@ -4,9 +4,9 @@ Developer-first webhook infrastructure. You send an event once over a REST API. 
 stores it in PostgreSQL and delivers it to every subscribed endpoint with signed HTTP requests,
 automatic exponential-backoff retries, and a full per-attempt delivery history.
 
-> **Status: the backend MVP is complete (Phases 0–5 of 8).** Ingestion, endpoint management, signed delivery with
-> retries, the dispatcher and reaper, the read APIs, manual retry and statistics are built and tested against Neon
-> and Redis. The dashboard, load tests and deployment are next. See [Roadmap](#roadmap).
+> **Status: the MVP is feature-complete (Phases 0–6 of 8).** Ingestion, endpoint management, signed delivery with
+> retries, the dispatcher and reaper, the read APIs, manual retry, statistics and the operator dashboard are built
+> and tested. Load tests and deployment are next. See [Roadmap](#roadmap).
 
 ## How it works
 
@@ -46,13 +46,14 @@ The full design is in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 | Delivery worker | `hookrelay worker`: Asynq task handler that claims a delivery with a conditional update, signs it (Standard Webhooks HMAC-SHA256), POSTs the exact stored bytes, and records the attempt, fenced on `attempt_count`. Failures are rescheduled in PostgreSQL with exponential backoff and jitter, or marked `dead`. |
 | Dispatcher & reaper | The dispatcher moves due deliveries from PostgreSQL into Redis (commit first, enqueue after; releases them if Redis is down). The reaper re-dispatches queued deliveries whose task never ran and recovers in-flight deliveries whose worker died. Both run inside `hookrelay worker`, or alone as `hookrelay dispatcher` / `hookrelay reaper`. |
 | Mock receiver | `cmd/mockreceiver`: verifies signatures, logs `webhook-id`, and takes `?status=`, `?latency_ms=`, `?fail_rate=` |
+| Dashboard | `web/`: Next.js 16 operator dashboard. Overview stats and charts, events with their exact payloads, deliveries with the attempt timeline and manual retry, endpoint management with signing-secret reveal. Password-gated, all API calls server-side. See [`web/README.md`](web/README.md). |
 
-Not built yet: the dashboard (Phase 6), k6 benchmarks (Phase 7) and deployment (Phase 8).
+Not built yet: k6 benchmarks (Phase 7) and deployment (Phase 8).
 
 ## Tech stack
 
 Go · Chi · pgx/v5 · sqlc · goose · Asynq + Redis · PostgreSQL 18 (Neon) ·
-Next.js + Tailwind + shadcn/ui (planned) · Docker · GitHub Actions · k6 (planned)
+Next.js 16 + TypeScript + Tailwind CSS v4 + shadcn/ui + Geist + Recharts · Docker · GitHub Actions · k6 (planned)
 
 ## Getting started
 
@@ -95,6 +96,8 @@ make run-api                      # http://localhost:8080/healthz and /readyz
 | `make run-worker` | Run the delivery worker (handlers + dispatcher + reaper) |
 | `make sqlc` / `sqlc-check` | Regenerate data-access code / fail if it is stale |
 | `make test` | Run tests (database integration tests run when `TEST_DATABASE_URL` is set) |
+| `make web-install` / `web-dev` | Install the dashboard's dependencies / run it on http://localhost:3000 (config in `web/.env.local`) |
+| `make web-ci` | Dashboard typecheck, lint, tests and production build |
 | `make ci` | gofmt check, vet, lint, sqlc check and tests: the same checks as CI |
 
 ## Repository layout
@@ -117,7 +120,8 @@ backend/
   internal/backoff/     retry schedule (exponential, full jitter, Retry-After)
 docs/                   product spec, architecture, implementation plan
 neon.ts                 Neon project configuration (`neon deploy`)
-web/                    reserved for the Next.js dashboard
+web/                    Next.js dashboard (web/README.md); design system in docs/UI.md
+logo/                   brand assets (source of truth; copied unmodified to web/public/brand)
 ```
 
 ## Configuration
@@ -137,7 +141,7 @@ Unknown or malformed `HOOKRELAY_*` variables stop the process at startup. Requir
 | 3 | Delivery core: signing, SSRF-safe HTTP sender, worker claim/record, retry scheduling | ✅ Done |
 | 4 | Dispatcher, reaper, end-to-end reliability tests | ✅ Done |
 | 5 | Read APIs, manual retry, stats | ✅ Done |
-| 6 | Next.js dashboard | Next |
+| 6 | Next.js dashboard | ✅ Done |
 | 7 | k6 load tests and published benchmarks | |
 | 8 | Deployment | |
 

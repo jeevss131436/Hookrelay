@@ -179,7 +179,9 @@ Rules:
 
 ## 7. Components
 
-Foundation: **shadcn/ui** (`base-nova` style, Base UI primitives), the only component library. Components are
+Foundation: **shadcn/ui** (`base-nova` style, Base UI primitives), the only component library. Adjusted from the
+defaults: cards and tables use the 1 px border and `rounded-lg`, table headers are 12 px muted, tooltips use the
+elevated surface, and modal overlays are a plain 60 % dim (no backdrop blur). Components are
 owned source in `web/src/components/ui/` and themed via the CSS variables above. 21st.dev's registry now
 requires an authenticated account; its shadcn components are the same source as these. Before adding a
 component from anywhere: check `components/ui/` first, adapt it to these tokens, and don't add a second
@@ -207,7 +209,8 @@ library for something shadcn already covers.
   `prefers-reduced-motion` disables transitions globally.
 - Focus: every interactive element shows the 2 px indigo ring (`focus-visible:ring-ring/50`). Never remove outlines.
 - Destructive or state-changing actions (delete, disable, retry, reveal secret) always confirm first.
-- After a mutation: toast, then refresh the affected data (server action `refresh()`).
+- After a mutation: toast, then refresh the affected data with `router.refresh()` from the calling component.
+  (Server actions don't call `refresh()` from `next/cache`; see `web/README.md`.)
 - Polling: `AutoRefresh` refreshes server data on an interval (Overview 15 s, lists 10 s, details 5 s), never
   overlapping, paused while the tab is hidden, immediate refresh when it becomes visible again.
 
@@ -225,6 +228,10 @@ library for something shadcn already covers.
 | Missing / null | em dash, muted | `—` |
 | HTTP status | mono, coloured by class (2xx succeeded, 4xx/5xx failed) | `503` |
 | URL | mono, truncated in the middle in tables, full in details | |
+
+**JSON** (payload viewer): keys `text-brand-text`, strings `text-status-succeeded`, numbers `text-status-waiting`,
+`true`/`false`/`null` `text-status-active`, punctuation muted. Formatting re-indents the original tokens, so every
+literal is shown exactly as received; above 20,000 tokens the formatted view is plain text.
 
 **Charts** (Recharts, Overview only): bars, not pies; one series colour per meaning (status colours for
 status breakdown; indigo for successful-attempt latency, red for failed-attempt latency). Grid lines

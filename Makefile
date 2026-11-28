@@ -108,6 +108,25 @@ tools: ## Install pinned dev tools (golangci-lint, sqlc; sqlc needs cgo, see CLA
 	go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 	go install github.com/sqlc-dev/sqlc/cmd/sqlc@$(SQLC_VERSION)
 
+## ---- Dashboard (web/) ----
+# The dashboard reads its own web/.env.local (see web/README.md), never the
+# root .env: the Go config rejects unknown HOOKRELAY_* variables.
+
+.PHONY: web-install
+web-install: ## Install dashboard dependencies (npm ci)
+	cd web && npm ci
+
+.PHONY: web-dev
+web-dev: ## Run the dashboard on http://localhost:3000 (needs web/.env.local and a running API)
+	cd web && npm run dev
+
+.PHONY: web-ci
+web-ci: ## Dashboard checks, same as CI: typecheck, lint, tests, production build
+	cd web && npm run typecheck && npm run lint && npm test && npm run build
+
+.PHONY: ci-all
+ci-all: ci web-ci ## Backend and dashboard checks
+
 .PHONY: ci
 ci: fmt-check vet lint sqlc-check test ## Run the same checks as CI
 

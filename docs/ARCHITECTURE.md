@@ -131,7 +131,7 @@ replicas.
 | **Dispatcher** | Every ~500 ms, select due `pending`/`scheduled` deliveries (`FOR UPDATE SKIP LOCKED`, batch of 500), enqueue each to Asynq, and mark them `queued`. |
 | **Delivery handler** | An Asynq handler. It claims the delivery, loads the event and endpoint, signs the body, POSTs it, records the attempt, and moves the delivery to `succeeded`, `scheduled` or `dead`. |
 | **Reaper** | Every ~30 s, rescue stuck deliveries. `queued` for too long means Redis lost the task. `in_flight` past `locked_until` means the worker died. Both are moved back to `scheduled`. |
-| **Dashboard** | Next.js App Router. All calls to the Go API happen server-side (Server Components and Route Handlers), so the API key never reaches the browser. |
+| **Dashboard** | Next.js App Router (`web/`, Phase 6). All calls to the Go API happen server-side (Server Components and Server Actions), so the API key never reaches the browser. It has no database or Redis access and no business logic: eligibility (e.g. retry) is always the API's decision. Single-operator password gate with a signed session cookie; see `web/README.md`. |
 
 ---
 
@@ -543,7 +543,8 @@ hookrelay/
 │   │   └── queries/            # sqlc .sql query files
 │   ├── sqlc.yaml
 │   └── Dockerfile
-├── web/                        # Next.js + TS + Tailwind + shadcn/ui
+├── web/                        # Next.js dashboard (web/README.md, design system docs/UI.md)
+├── logo/                       # brand assets, copied unmodified to web/public/brand
 ├── loadtest/                   # k6 scripts
 ├── docker-compose.yml          # postgres, redis, mockreceiver (local dev)
 └── .github/workflows/
