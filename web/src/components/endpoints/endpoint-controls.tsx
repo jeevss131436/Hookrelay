@@ -29,6 +29,7 @@ import { SecretDisplay } from "./secret-display";
  * them back). Enabling applies immediately.
  */
 export function EnableToggle({ endpointId, enabled }: { endpointId: string; enabled: boolean }) {
+  const router = useRouter();
   const uid = useId();
   const [confirming, setConfirming] = useState(false);
   const [pending, start] = useTransition();
@@ -36,8 +37,10 @@ export function EnableToggle({ endpointId, enabled }: { endpointId: string; enab
   const apply = (next: boolean) =>
     start(async () => {
       const res = await setEndpointEnabledAction(endpointId, next);
-      if (res.ok) toast.success(next ? "Endpoint enabled" : "Endpoint disabled");
-      else toast.error(describeApiError(res.error));
+      if (res.ok) {
+        toast.success(next ? "Endpoint enabled" : "Endpoint disabled");
+        router.refresh();
+      } else toast.error(describeApiError(res.error));
       setConfirming(false);
     });
 

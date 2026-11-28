@@ -70,7 +70,7 @@ export default async function DeliveryPage({ params }: PageProps<"/deliveries/[i
         </p>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <Card className="min-w-0">
           <CardHeader>
             <CardTitle className="text-sm font-medium">Attempts</CardTitle>

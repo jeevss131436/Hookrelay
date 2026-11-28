@@ -2,7 +2,7 @@
 
 import { SearchIcon, XIcon } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useId, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useTransition } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -49,9 +49,14 @@ export function DebouncedTextFilter({
   name: string;
   label: string;
   placeholder?: string;
-  /** Only values matching this are applied (the API would reject others). */
-  pattern?: RegExp;
+  /**
+   * Only values matching this regular expression (source string) are applied;
+   * the API would reject others. A string, not a RegExp, because Server
+   * Components can only pass serializable props.
+   */
+  pattern?: string;
 }) {
+  const re = useMemo(() => (pattern ? new RegExp(pattern) : undefined), [pattern]);
   const { params, update } = useUrlFilters();
   const current = params.get(name) ?? "";
   const [value, setValue] = useState(current);
@@ -69,15 +74,15 @@ export function DebouncedTextFilter({
   useEffect(() => {
     const v = value.trim();
     if (v === lastApplied.current) return;
-    if (v && pattern && !pattern.test(v)) return;
+    if (v && re && !re.test(v)) return;
     const t = setTimeout(() => {
       lastApplied.current = v;
       update({ [name]: v || null });
     }, 400);
     return () => clearTimeout(t);
-  }, [value, name, pattern, update]);
+  }, [value, name, re, update]);
 
-  const invalid = value.trim() !== "" && pattern !== undefined && !pattern.test(value.trim());
+  const invalid = value.trim() !== "" && re !== undefined && !re.test(value.trim());
   return (
     <div className="relative w-full sm:w-56">
       <label htmlFor={id} className="sr-only">

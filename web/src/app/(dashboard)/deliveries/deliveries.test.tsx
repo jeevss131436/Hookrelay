@@ -12,7 +12,6 @@ const session = { valid: true };
 
 vi.mock("@/lib/api/client", () => ({ api: () => ({ ...client, retryDelivery: retryApi }) }));
 const retryApi = vi.fn();
-vi.mock("next/cache", () => ({ refresh: vi.fn() }));
 vi.mock("@/lib/auth/dal", () => ({
   requireSession: async () => {
     if (!session.valid) throw new Error("NEXT_REDIRECT /login");
@@ -212,7 +211,7 @@ describe("filters", () => {
   it("debounces text filters and ignores invalid values", () => {
     vi.useFakeTimers();
     try {
-      render(<DebouncedTextFilter name="event_type" label="Event type" pattern={/^[a-z.]+$/} />);
+      render(<DebouncedTextFilter name="event_type" label="Event type" pattern="^[a-z.]+$" />);
       const input = screen.getByLabelText("Event type");
       fireEvent.change(input, { target: { value: "order" } });
       fireEvent.change(input, { target: { value: "order.paid" } });

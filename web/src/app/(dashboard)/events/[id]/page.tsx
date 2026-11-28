@@ -46,7 +46,7 @@ export default async function EventPage({ params }: PageProps<"/events/[id]">) {
         actions={<AutoRefresh intervalMs={10_000} />}
       />
 
-      <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 space-y-4">
           <Card>
             <CardHeader>

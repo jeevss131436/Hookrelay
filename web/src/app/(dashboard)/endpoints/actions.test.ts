@@ -9,10 +9,8 @@ const client = {
   getEndpointSecret: vi.fn(),
 };
 const session = { valid: true };
-const refresh = vi.fn();
 
 vi.mock("@/lib/api/client", () => ({ api: () => client }));
-vi.mock("next/cache", () => ({ refresh: () => refresh() }));
 vi.mock("@/lib/auth/dal", () => ({
   requireSession: async () => {
     if (!session.valid) throw new Error("NEXT_REDIRECT /login");
@@ -29,7 +27,6 @@ const values = { url: " https://example.com/hook ", description: "d", eventTypes
 beforeEach(() => {
   session.valid = true;
   for (const f of Object.values(client)) f.mockReset();
-  refresh.mockReset();
 });
 
 describe("endpoint input parsing", () => {
@@ -53,7 +50,7 @@ describe("endpoint input parsing", () => {
 });
 
 describe("endpoint actions", () => {
-  it("creates an endpoint, returns the one-time secret and refreshes", async () => {
+  it("creates an endpoint and returns the one-time secret", async () => {
     client.createEndpoint.mockResolvedValue({ id: EP, url: "https://example.com/hook", secret: "whsec_abc" });
     const res = await actions.createEndpointAction(values);
     expect(client.createEndpoint).toHaveBeenCalledWith({
@@ -63,7 +60,6 @@ describe("endpoint actions", () => {
       enabled: true,
     });
     expect(res).toEqual({ ok: true, data: expect.objectContaining({ secret: "whsec_abc" }) });
-    expect(refresh).toHaveBeenCalledOnce();
   });
 
   it("returns validation errors without calling the API", async () => {
@@ -109,10 +105,9 @@ describe("endpoint actions", () => {
     expect(client.deleteEndpoint).not.toHaveBeenCalled();
   });
 
-  it("reveals the secret only to an authenticated caller, without refreshing page data", async () => {
+  it("reveals the secret only to an authenticated caller", async () => {
     client.getEndpointSecret.mockResolvedValue("whsec_secret");
     expect(await actions.revealSecretAction(EP)).toEqual({ ok: true, data: { secret: "whsec_secret" } });
-    expect(refresh).not.toHaveBeenCalled();
 
     session.valid = false;
     await expect(actions.revealSecretAction(EP)).rejects.toThrow(/login/);

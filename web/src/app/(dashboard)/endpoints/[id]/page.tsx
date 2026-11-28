@@ -59,7 +59,7 @@ export default async function EndpointPage({ params }: PageProps<"/endpoints/[id
         }
       />
 
-      <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <Card className="py-0">
           <CardHeader className="pt-4">
             <CardTitle className="text-sm font-medium">Recent deliveries</CardTitle>

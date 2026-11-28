@@ -17,7 +17,8 @@ import { load } from "@/lib/load";
 
 export const metadata: Metadata = { title: "Events" };
 
-const EVENT_TYPE = /^[a-zA-Z0-9._-]{1,100}$/;
+// A string: props passed to Client Components must be serializable.
+const EVENT_TYPE = "^[a-zA-Z0-9._-]{1,100}$";
 const FILTER_KEYS = ["event_type", "created_after", "created_before"];
 
 export default async function EventsPage({ searchParams }: PageProps<"/events">) {

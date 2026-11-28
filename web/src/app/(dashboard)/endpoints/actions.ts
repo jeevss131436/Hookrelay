@@ -42,9 +42,8 @@ export async function deleteEndpointAction(id: string): Promise<ActionResult> {
 
 /**
  * Fetches the signing secret on explicit request. It travels only in this
- * action's response to the dialog that asked; no page data includes it and
- * the router is not refreshed.
+ * action's response to the dialog that asked; no page data includes it.
  */
 export async function revealSecretAction(id: string): Promise<ActionResult<{ secret: string }>> {
-  return runAction(async () => ({ secret: await api().getEndpointSecret(assertId(id)) }), { refresh: false });
+  return runAction(async () => ({ secret: await api().getEndpointSecret(assertId(id)) }));
 }

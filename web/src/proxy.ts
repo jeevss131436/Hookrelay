@@ -1,6 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server";
 
-import { safeNextPath, sessionCookieName } from "@/lib/auth/cookie";
+import { sessionCookieName } from "@/lib/auth/cookie";
 import { verifySessionToken } from "@/lib/auth/session";
 import { tryReadServerConfig } from "@/lib/env";
 
@@ -17,12 +17,12 @@ export async function proxy(request: NextRequest) {
   const token = request.cookies.get(name)?.value;
   const session = config && token ? await verifySessionToken(token, config) : null;
 
-  if (pathname === "/login") {
-    if (session) {
-      return NextResponse.redirect(new URL(safeNextPath(request.nextUrl.searchParams.get("next")), request.url));
-    }
-    return NextResponse.next();
-  }
+  // /login is always served, never redirected, even for signed-in users. The
+  // router keeps visited pages cached and re-fetches all of them when a server
+  // action calls refresh(); a redirect on /login would turn that background
+  // re-fetch into a navigation away from the page the operator is on. The
+  // page itself offers "Continue" when already signed in.
+  if (pathname === "/login") return NextResponse.next();
 
   if (!session) {
     const url = new URL("/login", request.url);
@@ -36,6 +36,7 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Everything except Next's static assets and the public brand files.
-  matcher: ["/((?!_next/static|_next/image|brand/|favicon.ico|robots.txt).*)"],
+  // Everything except Next internals (/_next/: static assets, images, dev
+  // HMR) and the public brand files.
+  matcher: ["/((?!_next/|brand/|favicon.ico|robots.txt).*)"],
 };

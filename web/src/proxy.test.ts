@@ -45,11 +45,12 @@ describe("proxy access gate", () => {
     expect(res.headers.get("x-middleware-next")).toBe("1");
   });
 
-  it("serves /login to signed-out users and bounces signed-in users onward", async () => {
+  it("always serves /login, signed in or not, and never redirects from it", async () => {
+    // A redirect here would turn the router's background refresh of a cached
+    // /login entry (after any server action) into a navigation away.
     expect((await proxy(req("/login"))).headers.get("x-middleware-next")).toBe("1");
     const res = await proxy(req("/login?next=/events", await validToken()));
-    expect(new URL(res.headers.get("location")!).pathname).toBe("/events");
-    const evil = await proxy(req("/login?next=//evil.example", await validToken()));
-    expect(new URL(evil.headers.get("location")!).toString()).toBe("http://dashboard.local/");
+    expect(res.headers.get("location")).toBeNull();
+    expect(res.headers.get("x-middleware-next")).toBe("1");
   });
 });

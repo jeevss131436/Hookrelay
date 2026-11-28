@@ -46,6 +46,7 @@ export function RetryButton({ deliveryId, attemptCount }: { deliveryId: string; 
       setOpen(false);
       if (res.ok) {
         toast.success("Retry scheduled", { description: "The dispatcher hands it to a worker within a moment." });
+        router.refresh(); // show the new state (pending, then the new attempt via polling)
         return;
       }
       toast.error(retryErrorMessage(res.error));

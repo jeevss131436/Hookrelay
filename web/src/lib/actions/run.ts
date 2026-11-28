@@ -1,7 +1,5 @@
 import "server-only";
 
-import { refresh } from "next/cache";
-
 import { ApiError, type ActionResult } from "@/lib/api/errors";
 import { requireSession } from "@/lib/auth/dal";
 import { ConfigError } from "@/lib/env";
@@ -14,15 +12,19 @@ export class InvalidInputError extends Error {
 
 /**
  * Wraps a mutating server action: checks the session (actions are reachable
- * by POST from anywhere, so the check cannot rely on the page or proxy),
- * converts API errors into a serializable result, and refreshes the router so
- * every visible page shows the new state.
+ * by POST from anywhere, so the check cannot rely on the page or proxy) and
+ * converts API errors into a serializable result.
+ *
+ * Actions do not call refresh() from next/cache. In production builds of
+ * Next.js 16.4 a refresh() inside an action made the client router navigate
+ * to a previously visited route (/login) after applying the response. The
+ * calling component refreshes instead with router.refresh(), the same
+ * mechanism the polling uses.
  */
-export async function runAction<T>(fn: () => Promise<T>, opts: { refresh?: boolean } = {}): Promise<ActionResult<T>> {
+export async function runAction<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
   await requireSession();
   try {
     const data = await fn();
-    if (opts.refresh !== false) refresh();
     return { ok: true, data };
   } catch (e) {
     if (e instanceof ApiError) return { ok: false, error: e.toJSON() };

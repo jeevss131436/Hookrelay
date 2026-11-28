@@ -84,6 +84,7 @@ export function EndpointFormDialog(props: Props) {
       } else {
         toast.success("Endpoint updated");
         setOpen(false);
+        router.refresh();
       }
     });
   };

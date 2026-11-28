@@ -59,7 +59,7 @@ export function LatencyChart({ latency }: { latency: Stats["latency_ms"] }) {
         <BarChart data={data} margin={{ left: 0, right: 8, top: 4, bottom: 4 }}>
           <CartesianGrid vertical={false} stroke="var(--hr-border)" strokeOpacity={0.5} />
           <XAxis dataKey="metric" {...axis} />
-          <YAxis {...axis} width={56} tickFormatter={(v) => formatDuration(Number(v))} />
+          <YAxis {...axis} width={68} tickFormatter={(v) => formatDuration(Number(v))} />
           <Tooltip {...tooltipStyle} formatter={(v, name) => [formatDuration(v === null ? null : Number(v)), name]} />
           <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, color: "var(--hr-text-muted)" }} />
           <Bar name="Successful attempts" dataKey="successful" fill="var(--hr-accent)" radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={false} />
