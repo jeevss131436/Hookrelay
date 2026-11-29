@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -116,6 +117,8 @@ func TestStaleWorkerCannotOverwriteManualRetry(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	arrived, release := make(chan struct{}), make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
 	var n atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		if n.Add(1) == 1 {
@@ -127,6 +130,10 @@ func TestStaleWorkerCannotOverwriteManualRetry(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	t.Cleanup(srv.Close)
+	// Registered after srv.Close, so it runs first (cleanups are LIFO): if the
+	// test fails while the handler is blocked, release it instead of letting
+	// srv.Close wait for it forever.
+	t.Cleanup(unblock)
 	e.endpoint(srv.URL)
 	id := e.ingestN(1)[0]
 	e.exec(`UPDATE deliveries SET max_attempts = 1 WHERE id = $1`, id)
@@ -163,9 +170,17 @@ func TestStaleWorkerCannotOverwriteManualRetry(t *testing.T) {
 	if n, err := e.dispatcher(fq, DispatcherOptions{}).RunOnce(e.ctx); err != nil || n != 1 {
 		t.Fatalf("dispatch after retry = %d, %v", n, err)
 	}
+	// payloadFor iterates a map: pick the new task by its later queued_at,
+	// not by position.
 	tasks := fq.payloadFor(id)
-	newTask := tasks[len(tasks)-1]
-	if newTask.AttemptCount != 1 || newTask.QueuedAt.Equal(oldTask.QueuedAt) {
+	if len(tasks) != 2 {
+		t.Fatalf("tasks for the delivery = %d, want 2 (original + after retry)", len(tasks))
+	}
+	newTask := tasks[0]
+	if tasks[1].QueuedAt.After(newTask.QueuedAt) {
+		newTask = tasks[1]
+	}
+	if newTask.AttemptCount != 1 || !newTask.QueuedAt.After(oldTask.QueuedAt) {
 		t.Fatalf("new task = %+v, old = %+v", newTask, oldTask)
 	}
 
@@ -180,7 +195,7 @@ func TestStaleWorkerCannotOverwriteManualRetry(t *testing.T) {
 	}
 
 	// The hung worker finally returns: fenced out, nothing changes.
-	close(release)
+	unblock()
 	<-done
 	if hungOut != delivery.OutcomeFencedOut {
 		t.Fatalf("hung worker outcome = %s, want fenced_out", hungOut)
