@@ -200,7 +200,7 @@ progress"); Enter opens the first result. Pasting a UUID offers "Open delivery /
 - Destructive or state-changing actions (delete, disable, retry, reveal secret) always confirm first.
 - After a mutation: toast, then `router.refresh()` from the calling component (server actions don't call `refresh()`;
   see `web/README.md`).
-- Polling: `AutoRefresh` (5–15 s), never overlapping, paused in hidden tabs.
+- Polling: `AutoRefresh` (pages 5–15 s; Overview by range: 1h 10 s, 24h 15 s, 7d 60 s, 30d 2 min), never overlapping, paused in hidden tabs, catch-up on return only when stale.
 
 ---
 
