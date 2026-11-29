@@ -1,144 +1,126 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ActivityIcon, CheckCircle2Icon, GaugeIcon, HourglassIcon, RadioTowerIcon, SkullIcon, TimerIcon, ZapIcon } from "lucide-react";
 
 import { AutoRefresh } from "@/components/auto-refresh";
 import { DeliveriesTable } from "@/components/deliveries-table";
+import { Metric, Panel, Segmented } from "@/components/glass";
 import { PageHeader } from "@/components/page-header";
 import { EmptyState, ErrorState } from "@/components/states";
 import { buttonVariants } from "@/components/ui/button";
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { GroupedBars, Ring } from "@/components/ui/glassy-dashboard";
 import { api } from "@/lib/api/client";
-import type { LatencyStats, Stats } from "@/lib/api/types";
+import type { DeliveryStatus, Stats } from "@/lib/api/types";
 import { formatCount, formatDateTime, formatDuration, formatPercent } from "@/lib/format";
 import { load } from "@/lib/load";
 import { RANGES, type RangeKey, parseRange, rangeWindow } from "@/lib/ranges";
-import { cn } from "@/lib/utils";
-
-import { LatencyChart, StatusBreakdownChart } from "./overview-charts";
+import { STATUS_META } from "@/lib/status";
 
 export const metadata: Metadata = { title: "Overview" };
 
-function RangeSelector({ current }: { current: RangeKey }) {
-  return (
-    <div role="group" aria-label="Time range" className="inline-flex rounded-md border bg-surface p-0.5">
-      {(Object.keys(RANGES) as RangeKey[]).map((k) => (
-        <Link
-          key={k}
-          href={k === "24h" ? "/" : `/?range=${k}`}
-          aria-current={k === current ? "true" : undefined}
-          className={cn(
-            "rounded-[5px] px-2.5 py-1 font-mono text-xs transition-colors",
-            k === current ? "bg-elevated text-foreground" : "text-muted-foreground hover:text-foreground",
-          )}
-        >
-          {RANGES[k].label}
-        </Link>
-      ))}
-    </div>
-  );
-}
-
-function Stat({ label, value, sub, tone }: { label: string; value: string; sub?: React.ReactNode; tone?: string }) {
-  return (
-    <Card size="sm" className="gap-1 px-4">
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className={cn("text-2xl font-semibold tracking-tight tabular", tone)}>{value}</p>
-      {sub && <p className="text-xs text-muted-foreground tabular">{sub}</p>}
-    </Card>
-  );
-}
-
-function LatencyRow({ label, l, tone }: { label: string; l: LatencyStats; tone: string }) {
-  return (
-    <tr className="border-t">
-      <td className="py-1.5 pr-3 text-xs">
-        <span className="inline-flex items-center gap-1.5">
-          <span aria-hidden className={cn("size-1.5 rounded-full", tone)} />
-          {label}
-        </span>
-      </td>
-      <td className="py-1.5 text-right font-mono text-xs tabular">{formatCount(l.count)}</td>
-      <td className="py-1.5 text-right font-mono text-xs tabular">{formatDuration(l.avg)}</td>
-      <td className="py-1.5 text-right font-mono text-xs tabular">{formatDuration(l.p50)}</td>
-      <td className="py-1.5 text-right font-mono text-xs tabular">{formatDuration(l.p95)}</td>
-    </tr>
-  );
-}
+const RING_ORDER: DeliveryStatus[] = ["succeeded", "dead", "scheduled", "pending", "queued", "in_flight", "cancelled"];
 
 function StatsSection({ stats }: { stats: Stats }) {
   const d = stats.deliveries;
-  const inProgress = d.pending + d.queued + d.scheduled + d.in_flight;
   const ok = stats.latency_ms.successful_attempts;
+  const bad = stats.latency_ms.failed_attempts;
+  const inProgress = d.pending + d.queued + d.scheduled + d.in_flight;
+
   return (
     <>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label="Events" value={formatCount(stats.events.total)} sub="ingested in range" />
-        <Stat label="Deliveries" value={formatCount(d.total)} sub="created in range" />
-        <Stat
-          label="Succeeded"
-          value={formatCount(d.succeeded)}
-          tone="text-status-succeeded"
-          sub={`${formatPercent(d.success_rate)} success rate`}
+        <Metric
+          title="Succeeded"
+          icon={<CheckCircle2Icon />}
+          value={d.succeeded}
+          tone="brand"
+          pill={formatPercent(d.success_rate)}
+          caption="success rate"
         />
-        <Stat label="Dead" value={formatCount(d.dead)} tone={d.dead > 0 ? "text-status-dead" : undefined} sub={`${formatPercent(d.failure_rate)} failure rate`} />
-        <Stat
-          label="In progress"
-          value={formatCount(inProgress)}
-          sub={`${formatCount(d.pending + d.scheduled)} waiting · ${formatCount(d.queued + d.in_flight)} active`}
+        <Metric title="Events" icon={<RadioTowerIcon />} value={stats.events.total} caption="ingested in range" />
+        <Metric title="Deliveries" icon={<ActivityIcon />} value={d.total} caption="created in range" />
+        <Metric
+          title="Dead"
+          icon={<SkullIcon />}
+          value={d.dead}
+          tone={d.dead > 0 ? "dead" : undefined}
+          pill={formatPercent(d.failure_rate)}
+          pillSeries="dead"
+          caption="failure rate"
         />
-        <Stat label="Avg latency" value={formatDuration(ok.avg)} sub="successful attempts" />
-        <Stat label="p50 latency" value={formatDuration(ok.p50)} sub="successful attempts" />
-        <Stat label="p95 latency" value={formatDuration(ok.p95)} sub="successful attempts" />
+        <Metric
+          title="In progress"
+          icon={<HourglassIcon />}
+          value={inProgress}
+          caption={`${formatCount(d.pending + d.scheduled)} waiting · ${formatCount(d.queued + d.in_flight)} active`}
+        />
+        <Metric title="Avg latency" icon={<TimerIcon />} value={ok.avg} format="ms" caption="successful attempts" />
+        <Metric title="p50 latency" icon={<GaugeIcon />} value={ok.p50} format="ms" caption="successful attempts" />
+        <Metric title="p95 latency" icon={<ZapIcon />} value={ok.p95} format="ms" caption="successful attempts" />
       </div>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-sm font-medium">Deliveries by status</CardTitle>
-            <CardDescription>Deliveries created in range, by current status</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {d.total === 0 ? (
-              <EmptyState title="No deliveries in this range" className="py-16" />
-            ) : (
-              <StatusBreakdownChart deliveries={d} />
-            )}
-            <p className="mt-2 text-xs text-muted-foreground tabular">
-              {formatCount(d.cancelled)} cancelled · {formatCount(stats.attempts.total)} attempts ({formatCount(stats.attempts.failed)} failed,{" "}
-              {formatPercent(stats.attempts.success_rate)} attempt success)
-            </p>
-          </CardContent>
-        </Card>
+      <div className="mt-3 grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+        <Panel title="Deliveries by status" subtitle="Deliveries created in range, by current status">
+          {d.total === 0 ? (
+            <EmptyState title="No deliveries in this range" className="py-12" />
+          ) : (
+            <Ring
+              title="Deliveries by status"
+              totalLabel="Deliveries"
+              parts={RING_ORDER.map((s) => ({ key: s, label: STATUS_META[s].label, value: d[s], series: STATUS_META[s].tone }))}
+            />
+          )}
+          <p className="mt-3 text-xs text-muted-foreground tabular">
+            {formatCount(stats.attempts.total)} attempts · {formatCount(stats.attempts.failed)} failed ·{" "}
+            {formatPercent(stats.attempts.success_rate)} attempt success
+          </p>
+        </Panel>
 
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-sm font-medium">Attempt latency</CardTitle>
-            <CardDescription>Request to response, successful and failed attempts kept apart</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {stats.attempts.total === 0 ? (
-              <EmptyState title="No attempts in this range" className="py-16" />
-            ) : (
-              <LatencyChart latency={stats.latency_ms} />
-            )}
-            <table className="mt-2 w-full">
-              <thead>
-                <tr className="text-xs text-muted-foreground">
-                  <th className="pb-1 text-left font-medium">Attempts</th>
-                  <th className="pb-1 text-right font-medium">Count</th>
-                  <th className="pb-1 text-right font-medium">Avg</th>
-                  <th className="pb-1 text-right font-medium">p50</th>
-                  <th className="pb-1 text-right font-medium">p95</th>
+        <Panel title="Attempt latency" subtitle="Request to response; successful and failed attempts kept apart">
+          {stats.attempts.total === 0 ? (
+            <EmptyState title="No attempts in this range" className="py-12" />
+          ) : (
+            <GroupedBars
+              title="Attempt latency, successful versus failed"
+              format="ms"
+              series={[
+                { label: "Successful", series: "brand", hatch: true },
+                { label: "Failed", series: "dead" },
+              ]}
+              groups={[
+                { label: "Average", values: [ok.avg, bad.avg] },
+                { label: "p50", values: [ok.p50, bad.p50] },
+                { label: "p95", values: [ok.p95, bad.p95] },
+              ]}
+            />
+          )}
+          <table className="gd-table mt-3">
+            <thead>
+              <tr>
+                <th>Attempts</th>
+                <th className="text-right">Count</th>
+                <th className="text-right">Avg</th>
+                <th className="text-right">p50</th>
+                <th className="text-right">p95</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[
+                { label: "Successful", l: ok },
+                { label: "Failed", l: bad },
+              ].map(({ label, l }) => (
+                <tr key={label}>
+                  <td className="text-xs">{label}</td>
+                  <td className="text-right font-mono text-xs tabular">{formatCount(l.count)}</td>
+                  <td className="text-right font-mono text-xs tabular">{formatDuration(l.avg)}</td>
+                  <td className="text-right font-mono text-xs tabular">{formatDuration(l.p50)}</td>
+                  <td className="text-right font-mono text-xs tabular">{formatDuration(l.p95)}</td>
                 </tr>
-              </thead>
-              <tbody>
-                <LatencyRow label="Successful" l={stats.latency_ms.successful_attempts} tone="bg-brand" />
-                <LatencyRow label="Failed" l={stats.latency_ms.failed_attempts} tone="bg-status-dead" />
-              </tbody>
-            </table>
-            <p className="mt-2 text-xs text-muted-foreground">Failed latency excludes attempts lost to a crashed worker.</p>
-          </CardContent>
-        </Card>
+              ))}
+            </tbody>
+          </table>
+          <p className="mt-2 text-xs text-muted-foreground">Failed latency excludes attempts lost to a crashed worker.</p>
+        </Panel>
       </div>
     </>
   );
@@ -166,74 +148,88 @@ export default async function OverviewPage({ searchParams }: PageProps<"/">) {
               {formatDateTime(stats.data.from)} → {formatDateTime(stats.data.to)}
             </span>
           ) : (
-            RANGES[range].description
+            `Delivery health for the ${RANGES[range].description}.`
           )
         }
         actions={
           <>
             <AutoRefresh intervalMs={15_000} />
-            <RangeSelector current={range} />
+            <Segmented
+              label="Time range"
+              items={(Object.keys(RANGES) as RangeKey[]).map((k) => ({
+                href: k === "24h" ? "/" : `/?range=${k}`,
+                label: RANGES[k].label,
+                current: k === range,
+              }))}
+            />
           </>
         }
       />
 
-      {stats.ok ? <StatsSection stats={stats.data} /> : <Card><ErrorState error={stats.error} title="Couldn't load statistics" /></Card>}
+      {stats.ok ? (
+        <StatsSection stats={stats.data} />
+      ) : (
+        <Panel title="Statistics">
+          <ErrorState error={stats.error} title="Couldn't load statistics" />
+        </Panel>
+      )}
 
-      <div className="mt-4 grid gap-4 xl:grid-cols-3">
-        <Card className="xl:col-span-2">
-          <CardHeader>
-            <CardTitle className="text-sm font-medium">Recent deliveries</CardTitle>
-            <CardAction>
-              <Link href="/deliveries" className={buttonVariants({ variant: "ghost", size: "sm" })}>
-                View all
-              </Link>
-            </CardAction>
-          </CardHeader>
-          <CardContent className="px-0">
-            {!recent.ok ? (
-              <ErrorState error={recent.error} />
-            ) : recent.data.data.length === 0 ? (
-              <EmptyState title="No deliveries yet" description="Deliveries appear here once events are ingested for an endpoint." />
-            ) : (
+      <div className="mt-3 grid gap-3 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <Panel
+          title="Recent deliveries"
+          subtitle="Newest first"
+          action={
+            <Link href="/deliveries" className={buttonVariants({ variant: "outline", size: "sm" })}>
+              View all
+            </Link>
+          }
+        >
+          {!recent.ok ? (
+            <ErrorState error={recent.error} />
+          ) : recent.data.data.length === 0 ? (
+            <EmptyState title="No deliveries yet" description="Deliveries appear here once events are ingested for an endpoint." />
+          ) : (
+            <div className="-mx-1 overflow-x-auto">
               <DeliveriesTable deliveries={recent.data.data} endpointUrls={urls} hideEndpoint />
-            )}
-          </CardContent>
-        </Card>
+            </div>
+          )}
+        </Panel>
 
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-sm font-medium">Recent failures</CardTitle>
-            <CardDescription>Dead deliveries, newest first</CardDescription>
-            <CardAction>
-              <Link href="/deliveries?status=dead" className={buttonVariants({ variant: "ghost", size: "sm" })}>
-                View all
-              </Link>
-            </CardAction>
-          </CardHeader>
-          <CardContent>
-            {!failures.ok ? (
-              <ErrorState error={failures.error} />
-            ) : failures.data.data.length === 0 ? (
-              <EmptyState title="No dead deliveries" description="Every delivery succeeded or is still being retried." />
-            ) : (
-              <ul className="divide-y">
-                {failures.data.data.map((d) => (
-                  <li key={d.id} className="py-2.5 first:pt-0 last:pb-0">
-                    <Link href={`/deliveries/${d.id}`} className="group block">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="truncate text-sm group-hover:text-brand-text">{d.event_type}</span>
-                        <span className="font-mono text-xs text-status-dead">{d.last_status_code ?? "no response"}</span>
-                      </div>
-                      <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground" title={d.last_error ?? undefined}>
+        <Panel
+          title="Recent failures"
+          subtitle="Dead deliveries, newest first"
+          action={
+            <Link href="/deliveries?status=dead" className={buttonVariants({ variant: "outline", size: "sm" })}>
+              View all
+            </Link>
+          }
+        >
+          {!failures.ok ? (
+            <ErrorState error={failures.error} />
+          ) : failures.data.data.length === 0 ? (
+            <EmptyState title="No dead deliveries" description="Every delivery succeeded or is still being retried." />
+          ) : (
+            <ul className="grid gap-1.5">
+              {failures.data.data.map((d) => (
+                <li key={d.id}>
+                  <Link
+                    href={`/deliveries/${d.id}`}
+                    className="flex items-center gap-3 rounded-2xl border border-[var(--gd-line)] bg-[var(--gd-inner)] px-3 py-2.5 hover:bg-[var(--gd-raised)]"
+                  >
+                    <span aria-hidden className="size-2 shrink-0 rounded-full bg-status-dead" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium">{d.event_type}</span>
+                      <span className="block truncate font-mono text-xs text-muted-foreground" title={d.last_error ?? undefined}>
                         {d.last_error ?? "—"}
-                      </p>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
+                      </span>
+                    </span>
+                    <span className="font-mono text-xs text-status-dead">{d.last_status_code ?? "—"}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Panel>
       </div>
     </>
   );

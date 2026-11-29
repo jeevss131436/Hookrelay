@@ -1,11 +1,30 @@
 // @vitest-environment jsdom
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
-vi.mock("next/navigation", () => ({ usePathname: () => "/deliveries/123", useRouter: () => ({ refresh: vi.fn() }) }));
+const router = { refresh: vi.fn(), push: vi.fn() };
+vi.mock("next/navigation", () => ({ usePathname: () => "/deliveries/123", useRouter: () => router }));
+vi.mock("@/lib/auth/actions", () => ({ logout: vi.fn() }));
+
+beforeAll(() => {
+  // jsdom lacks these browser APIs used by the shell.
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+  window.matchMedia ??= ((q: string) => ({
+    matches: q.includes("reduce"),
+    media: q,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  })) as unknown as typeof window.matchMedia;
+});
 
 const { StatusBadge, HttpStatus } = await import("./status-badge");
-const { NavLinks, isActive } = await import("./shell/nav");
+const { isActive, paletteResults } = await import("@/lib/nav");
+const { GlassShell } = await import("./ui/glassy-dashboard");
 const { BrandLogo } = await import("./brand/brand-logo");
 const { DELIVERY_STATUSES } = await import("@/lib/api/types");
 
@@ -47,17 +66,63 @@ describe("StatusBadge", () => {
   });
 });
 
-describe("navigation", () => {
-  it("marks the current section active, including detail pages", () => {
-    render(<NavLinks />);
-    expect(screen.getByRole("link", { name: "Deliveries" })).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("link", { name: "Overview" })).not.toHaveAttribute("aria-current");
+describe("glass shell", () => {
+  const dead = [
+    { id: "5f1ef97d-8709-4b68-b219-f34ae35de20a", event_type: "order.paid", last_status_code: 503, last_error: "HTTP 503", updated_at: new Date().toISOString() },
+  ];
+  const shell = (over: Partial<Parameters<typeof GlassShell>[0]> = {}) =>
+    render(
+      <GlassShell projectLabel="Acme" connection={{ state: "ok" }} apiHost="api.test" deadDeliveries={dead} theme="dark" {...over}>
+        <p>page content</p>
+      </GlassShell>,
+    );
+
+  it("marks the current section in both docks, including detail pages", () => {
+    shell();
+    const links = screen.getAllByRole("link", { name: "Deliveries" });
+    expect(links).toHaveLength(2);
+    for (const l of links) expect(l).toHaveAttribute("aria-current", "page");
+    for (const l of screen.getAllByRole("link", { name: "Overview" })) expect(l).not.toHaveAttribute("aria-current");
+    expect(screen.getByText("page content")).toBeInTheDocument();
+    expect(screen.getByText("API connected")).toBeInTheDocument();
   });
 
   it("only treats / as Overview exactly", () => {
     expect(isActive("/", "/")).toBe(true);
     expect(isActive("/events", "/")).toBe(false);
     expect(isActive("/endpoints-old", "/endpoints")).toBe(false);
+  });
+
+  it("flags unread dead deliveries and lists them in notifications", async () => {
+    const user = userEvent.setup();
+    shell();
+    const bell = screen.getByRole("button", { name: /notifications: 1 dead/i });
+    await user.click(bell);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("link", { name: /order\.paid/ })).toHaveAttribute("href", `/deliveries/${dead[0].id}`);
+  });
+
+  it("switches theme on <html> and remembers it in the hr_theme cookie", async () => {
+    const user = userEvent.setup();
+    document.documentElement.classList.add("dark");
+    shell();
+    await user.click(screen.getByRole("button", { name: "Switch to light theme" }));
+    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+    expect(document.cookie).toContain("hr_theme=light");
+    expect(router.refresh).toHaveBeenCalled();
+  });
+
+  it("command palette matches sections and turns a pasted UUID into direct links", () => {
+    expect(paletteResults("dead").map((r) => r.href)).toEqual(["/deliveries?status=dead"]);
+    expect(paletteResults("").length).toBeGreaterThanOrEqual(5);
+    const id = "5F1EF97D-8709-4B68-B219-F34AE35DE20A";
+    expect(paletteResults(` ${id} `).map((r) => r.href)).toEqual([
+      `/deliveries/${id.toLowerCase()}`,
+      `/events/${id.toLowerCase()}`,
+      `/endpoints/${id.toLowerCase()}`,
+    ]);
+    expect(paletteResults("<script>")).toEqual([]);
   });
 });
 
