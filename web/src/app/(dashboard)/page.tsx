@@ -153,7 +153,7 @@ export default async function OverviewPage({ searchParams }: PageProps<"/">) {
         }
         actions={
           <>
-            <AutoRefresh intervalMs={15_000} />
+            <AutoRefresh intervalMs={RANGES[range].refreshMs} />
             <Segmented
               label="Time range"
               items={(Object.keys(RANGES) as RangeKey[]).map((k) => ({
