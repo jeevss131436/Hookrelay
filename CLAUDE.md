@@ -129,5 +129,6 @@ startup error, and all problems are reported together. When adding a variable, a
   - Actions don't call `refresh()` from `next/cache` (in production it navigated the router to a cached `/login`); the calling component calls `router.refresh()`. `/login` must never redirect.
   - Props from Server to Client Components must be serializable (no `RegExp`, classes, functions). Run the production build against a real API to catch what unit tests can't.
   - Untrusted content (payloads, response bodies) is rendered as text only; never `dangerouslySetInnerHTML`. Signing secrets live only in dialog state.
-  - Styling follows `docs/UI.md`: tokens in `globals.css`, status colours only via `lib/status.ts`, no new component libraries. The logo files are never edited.
+  - Styling follows `docs/UI.md` (glass UI adapted from the 21st.dev Glassy Dashboard component, Midnight Indigo, dark + light): tokens in `globals.css`, glass styles in `glass.css`, status colours only via `lib/status.ts`, no new component libraries. The logo files are never edited.
+  - GSAP animation runs only on client-side navigation, never during initial hydration (inline styles cause hydration mismatches) or on polling refreshes, and never with reduced motion.
 - Keep the MVP small. Check `PRODUCT_SPEC.md §6` before adding features.

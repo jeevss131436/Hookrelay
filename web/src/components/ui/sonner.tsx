@@ -3,12 +3,11 @@
 import { Toaster as Sonner, type ToasterProps } from "sonner"
 import { CircleCheckIcon, InfoIcon, TriangleAlertIcon, OctagonXIcon, Loader2Icon } from "lucide-react"
 
-// The dashboard is dark-only (docs/UI.md), so the theme is fixed instead of
-// read from next-themes.
-const Toaster = ({ ...props }: ToasterProps) => {
+// The theme comes from the root layout (hr_theme cookie) instead of next-themes.
+const Toaster = ({ theme = "dark", ...props }: ToasterProps) => {
   return (
     <Sonner
-      theme="dark"
+      theme={theme}
       className="toaster group"
       icons={{
         success: <CircleCheckIcon className="size-4 text-status-succeeded" />,

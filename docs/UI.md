@@ -1,24 +1,28 @@
 # HookRelay — UI Design System
 
-The single reference for how the dashboard (`web/`) looks and behaves: colour tokens, typography, status
-colours, logo usage, layout, components and interaction rules. The tokens live in
-[`web/src/app/globals.css`](../web/src/app/globals.css); this document explains them. **Change a token in both
-places at once.**
+The single reference for how the dashboard (`web/`) looks and behaves: colour tokens, the glass surfaces, typography,
+status colours, logo usage, layout, components and motion. The tokens live in
+[`web/src/app/globals.css`](../web/src/app/globals.css) and the glass styles in
+[`web/src/app/glass.css`](../web/src/app/glass.css); this document explains them. **Change a token in both places at
+once.**
 
-Direction: professional developer infrastructure in the spirit of Linear, Vercel and the Stripe Dashboard.
-Dense but calm, dark, precise. No gradients, no glassmorphism, no decorative animation, no AI-themed imagery.
+Direction: a glass developer workspace adapted from the 21st.dev **Glassy Dashboard** component (frosted stage, glass
+top bar, docked navigation, rounded glass panels), on HookRelay's **Midnight Indigo** palette and **Geist** type.
+Dense enough for operators, calm, and always showing real API data.
 
 ---
 
 ## 1. Principles
 
-1. **Data first.** Every pixel either shows delivery data or helps the operator act on it. Chrome stays quiet.
-2. **One accent.** Indigo marks the primary action, the active nav item and focus. Everything else is neutral
-   or a status colour.
+1. **Data first.** Every panel shows delivery data or helps act on it. Chrome is glass, content is crisp.
+2. **One accent.** Indigo marks the primary action, the active dock item, the hero metric and focus. Everything else is
+   neutral glass or a status colour.
 3. **Status is always colour *and* text.** A dot or tint is never the only signal (colour-blind safe).
 4. **Technical values are monospace.** IDs, timestamps, URLs, status codes, JSON, keys.
-5. **Show what the API says.** Never invent or extrapolate metrics; `null` from the API renders as "—".
-6. **Dark only.** `<html>` always has `class="dark"`; there is no light theme to keep in sync.
+5. **Show what the API says.** Never invent or extrapolate metrics; `null` renders as "—".
+6. **Glass for structure, solid for reading.** Frosted surfaces frame the page; text always sits on a surface with
+   enough contrast (§2). Dialogs and the mobile dock are near-opaque.
+7. **Two themes, dark first.** Dark (default) and light, switched in the top bar and stored in the `hr_theme` cookie.
 
 ---
 
@@ -26,193 +30,177 @@ Dense but calm, dark, precise. No gradients, no glassmorphism, no decorative ani
 
 ### Brand tokens
 
-| Token | Hex | CSS variable | Tailwind | Use |
-|---|---|---|---|---|
-| Background | `#0F172A` | `--hr-bg` | `bg-background` | Page and sidebar background |
-| Surface | `#1E293B` | `--hr-surface` | `bg-card`, `bg-surface` | Cards, tables, inputs on cards |
-| Elevated | `#263449` | `--hr-elevated` | `bg-elevated`, `bg-popover`, `bg-muted` | Popovers, menus, tooltips, hover rows, selected chips |
-| Accent | `#6366F1` | `--hr-accent` | `bg-primary`, `bg-brand` | Primary buttons, active nav indicator, focus ring, chart series 1 |
-| Accent hover | `#4F46E5` | `--hr-accent-hover` | `bg-brand-hover` | Hover/pressed state of accent fills |
-| Accent text | `#A5B4FC` | `--hr-accent-text` | `text-brand-text` | Indigo *text* and links (see contrast) |
-| Primary text | `#F8FAFC` | `--hr-text` | `text-foreground` | Headings, values, body |
-| Secondary text | `#94A3B8` | `--hr-text-muted` | `text-muted-foreground` | Labels, metadata, help text |
-| Border | `#334155` | `--hr-border` | `border-border` | All 1 px dividers, card and input borders |
+| Token | Dark | Light | CSS variable | Tailwind | Use |
+|---|---|---|---|---|---|
+| Background | `#0F172A` | `#E8EDF5` | `--hr-bg` | `bg-background` | Page base under the backdrop |
+| Surface | `#1E293B` | `#FFFFFF` | `--hr-surface` | `bg-card`, `bg-surface` | Solid surfaces (dialogs, tooltips, chips) |
+| Elevated | `#263449` | `#F1F5F9` | `--hr-elevated` | `bg-elevated`, `bg-popover`, `bg-muted` | Hover, menus |
+| Accent | `#6366F1` | `#6366F1` | `--hr-accent` | `bg-primary`, `bg-brand` | Primary buttons, active dock item, segmented selection, focus, chart series |
+| Accent hover | `#4F46E5` | `#4F46E5` | `--hr-accent-hover` | `bg-brand-hover` | Hover of accent fills |
+| Accent text | `#A5B4FC` | `#4338CA` | `--hr-accent-text` | `text-brand-text` | Indigo *text* and links |
+| Primary text | `#F8FAFC` | `#0F172A` | `--hr-text` | `text-foreground` | Headings, values, body |
+| Secondary text | `#94A3B8` | `#475569` | `--hr-text-muted` | `text-muted-foreground` | Labels, metadata |
+| Border | `#334155` | `#CBD5E1` | `--hr-border` | `border-border` | Solid borders |
 
-shadcn/ui's semantic variables (`--background`, `--card`, `--primary`, …) are mapped onto these tokens, so
-every shadcn component is on-brand without per-component colour overrides.
+The light theme overrides only these brand tokens (on `html[data-theme="light"]`); the shadcn variables and the glass
+layers are defined in terms of them.
+
+### Glass layers (`glass.css`)
+
+| Variable | Role |
+|---|---|
+| `--gd-frame` | The stage (main frosted container) |
+| `--gd-rail` | Top bar and docks |
+| `--gd-card`, `--gd-card-light` | Panels and metric cards (gradient from light to base) |
+| `--gd-inner` | Inset surfaces: inputs, table header band, segmented control, list rows |
+| `--gd-raised` | Raised chips and outline buttons |
+| `--gd-rim`, `--gd-edge-light`, `--gd-edge-shade`, `--gd-gloss` | 1 px rim and the inner highlight/shade that make glass read as glass |
+| `--gd-line`, `--gd-grid`, `--gd-track` | Hairlines, chart grid, chart tracks |
+| `--gd-backdrop`, `--gd-glow-1/2` | The page backdrop: solid indigo-navy with two soft indigo glows (no photo) |
+| `--gd-frost` | Blur of the stage (14 px) |
+
+Glass is `backdrop-filter: blur() saturate()` plus a translucent fill, a rim and inset highlights. With
+`prefers-reduced-transparency`, `prefers-contrast: more` or forced colours, every glass surface becomes solid `--hr-surface`.
 
 ### Status colours
 
-One colour per *meaning*, applied identically everywhere (badges, dots, chart bars, attempt markers).
+| Meaning | Statuses | Dark | Light | Tailwind / chart series |
+|---|---|---|---|---|
+| Succeeded | `succeeded`, 2xx | `#34D399` | `#047857` | `text-status-succeeded` / `succeeded` |
+| Waiting | `pending`, `scheduled` | `#FBBF24` | `#92400E` | `text-status-waiting` / `waiting` |
+| Active | `queued`, `in_flight` | `#60A5FA` | `#1D4ED8` | `text-status-active` / `active` |
+| Failed | `dead`, failed attempts | `#F87171` | `#B91C1C` | `text-status-dead` / `dead` |
+| Cancelled | `cancelled` | `#94A3B8` | `#475569` | `text-status-cancelled` / `cancelled` |
 
-| Meaning | Statuses | Hex | Tailwind |
-|---|---|---|---|
-| Succeeded | `succeeded`, 2xx attempts | `#34D399` (emerald-400) | `text-status-succeeded` |
-| Waiting | `pending`, `scheduled` | `#FBBF24` (amber-400) | `text-status-waiting` |
-| Active | `queued`, `in_flight` | `#60A5FA` (blue-400) | `text-status-active` |
-| Failed | `dead`, failed attempts | `#F87171` (red-400) | `text-status-dead` |
-| Cancelled | `cancelled` | `#94A3B8` (slate-400) | `text-status-cancelled` |
-
-Badges use the colour for text and a dot, on a 10 % tint of the same colour with a 20 % border:
-`text-status-dead bg-status-dead/10 border-status-dead/20`. The mapping lives in one place,
-`web/src/lib/status.ts`; never hard-code a status colour in a page.
+The mapping lives in one place, `web/src/lib/status.ts`. Charts use `data-series="succeeded|waiting|active|dead|cancelled|brand"`.
 
 ### Contrast (WCAG 2.1, measured)
 
-| Foreground | on Background | on Surface | on Elevated |
-|---|---|---|---|
-| Primary text `#F8FAFC` | 17.1 | 14.0 | 12.0 |
-| Secondary text `#94A3B8` | 7.0 | 5.7 | 4.9 |
-| Accent text `#A5B4FC` | 9.0 | 7.3 | 6.3 |
-| Every status colour | ≥ 6.4 | ≥ 5.3 | ≥ 4.5 |
-| Accent `#6366F1` **as text** | 4.0 ✗ | 3.3 ✗ | 2.8 ✗ |
-
-Rules that follow from the table:
-- `#6366F1` is a **fill** colour only (buttons, indicators, rings, charts). Indigo text uses `#A5B4FC`.
-- White on `#6366F1` (primary button label) is **4.47 : 1**, just under AA's 4.5 for normal text. Button labels
-  are 14 px medium; keep them short and never put small or light text on the accent. Hover (`#4F46E5`) is 6.3.
-- Secondary text is fine everywhere, but don't go lighter than `#94A3B8` for anything a user must read.
-  `slate-500` (`#64748B`) is decoration only (3.1 on surface).
+- Dark: primary text ≥ 12:1; secondary text ≥ 4.9:1; accent text ≥ 6.3:1; every status colour ≥ 4.5:1 on every
+  surface, including the dark glass.
+- Light: primary text ≥ 15:1, secondary ≥ 6.4:1, accent text ≥ 6.7:1, status colours ≥ 4.6:1 on the light glass
+  (amber is the darker `#92400E` because `#B45309` was 4.47:1 on the inner surface).
+- `#6366F1` is a **fill** only (4.0:1 as text on dark). White on `#6366F1` is 4.47:1 (button labels: short, 14 px
+  medium). The hero metric uses `#5458E8 → #4338CA`, where white is ≥ 5.3:1.
 
 ---
 
 ## 3. Typography
 
-Fonts come from the [`geist`](https://www.npmjs.com/package/geist) package, self-hosted through
-`next/font/local` (no request to Google at build or run time), exposed as CSS variables in `layout.tsx`.
+Fonts come from the [`geist`](https://www.npmjs.com/package/geist) package, self-hosted through `next/font/local`.
+(The original component used Manrope; HookRelay keeps Geist.)
 
-| Family | Variable | Tailwind | Use |
-|---|---|---|---|
-| Geist Sans | `--font-geist-sans` | `font-sans` (default) | UI, headings, navigation, labels, buttons |
-| Geist Mono | `--font-geist-mono` | `font-mono` | Event/delivery/endpoint IDs, API key prefixes, timestamps, URLs, status codes, JSON, code |
+| Family | Tailwind | Use |
+|---|---|---|
+| Geist Sans | `font-sans` (default) | UI, headings, navigation, labels, buttons |
+| Geist Mono | `font-mono` | IDs, timestamps, URLs, status codes, JSON, the time-range segments |
 
-### Scale
+| Role | Style |
+|---|---|
+| View title (`.gd-view-head h1`) | 28–44 px fluid, 700, `-0.045em` tracking |
+| Metric value (`.gd-metric-value`) | 22–33 px fluid, 700, `-0.045em`, tabular |
+| Panel title (`.gd-panel-head h2`) | 14 px, 650 |
+| Body, table cells | 13–14 px, 400–500 |
+| Labels, metadata, table header | 11.5–12 px, muted |
+| Code / JSON | Geist Mono 13 px |
 
-| Role | Class | Size / line | Weight |
-|---|---|---|---|
-| Page title | `text-xl font-semibold tracking-tight` | 20 / 28 | 600 |
-| Section / card title | `text-sm font-medium` | 14 / 20 | 500 |
-| Body, table cells | `text-sm` | 14 / 20 | 400 |
-| Label, metadata, table header | `text-xs text-muted-foreground` | 12 / 16 | 400–500 |
-| Stat value | `text-2xl font-semibold tabular` | 24 / 32 | 600 |
-| Mono value (IDs, times) | `font-mono text-xs` | 12 / 16 | 400 |
-| Code / JSON | `font-mono text-[13px] leading-5` | 13 / 20 | 400 |
-
-- **Weights: 400, 500, 600 only.** No bold (700) and no light/thin.
-- Numbers that line up in columns or change while polling get `tabular` (tabular figures).
-- Table headers are sentence case, not uppercase. Uppercase is reserved for tiny overline labels
-  (`text-[11px] font-medium uppercase tracking-wider`), used sparingly.
-- IDs are shown shortened (`5f1ef97d…`) with the full value in a tooltip and a copy button.
+Numbers that line up or change while polling are tabular. IDs are shortened (`5f1ef97d…`) with the full value on hover
+and a copy button.
 
 ---
 
-## 4. Space, shape, elevation
+## 4. Shape and elevation
 
-- **Spacing** follows Tailwind's 4 px scale. Page padding `px-6 py-6` (`px-4` on mobile); gap between cards `gap-4`;
-  card padding `p-4`/`p-5`; table cell `px-3 py-2`.
-- **Radius** `--radius: 0.5rem` (8 px): cards and dialogs `rounded-lg`, buttons/inputs `rounded-md`, badges
-  `rounded-full`. Tight radii keep it feeling like a tool, not a consumer app.
-- **Elevation** is expressed by surface colour (background → surface → elevated) and a 1 px border, not by
-  shadows. Only floating layers (menus, dialogs, tooltips, toasts) get a soft `shadow-lg shadow-black/30`.
-- **Borders** are always `border-border` 1 px. Never use colour to separate regions when a border will do.
+| Element | Radius |
+|---|---|
+| Stage | 30 px (22 px on mobile) |
+| Panels, metric cards | 20 px |
+| Dialogs | `rounded-3xl` |
+| Inputs, list rows | 12–16 px |
+| Top bar, docks, buttons, segmented controls, chips, badges | full pill |
+
+Elevation is glass depth (frame → panel → inner/raised) plus a soft shadow tinted with `--gd-shadow`. Hairlines use
+`--gd-line`; rims use `--gd-rim`.
 
 ---
 
 ## 5. Logo
 
-Assets: `/logo` in the repo root (source of truth), copied **unmodified** to `web/public/brand/`. A test
-(`web/src/test/brand-assets.test.ts`) fails if the copies ever differ from the originals.
+Assets: `/logo` (source of truth), copied **unmodified** to `web/public/brand/`; a test keeps them byte-identical.
 
-| File | Use |
-|---|---|
-| `logo.svg` | Primary logo (mark + "HookRelay" wordmark): sign-in page |
-| `logo-icon.svg` | Icon-only mark: sidebar, mobile header, favicon |
-| `logo.png`, `logo-icon.png` | Only where SVG is unsuitable (e.g. email, social preview). Not used by the dashboard today. |
-
-**The supplied files are light-background artwork:** a 700 × 260 canvas filled white, the mark in navy
-`#0F172A` (the same colour as the dashboard background) with one indigo stroke. Shown raw on the dark UI,
-the navy disappears. So the dashboard **never edits the files**; `BrandLogo`
-(`web/src/components/brand/brand-logo.tsx`) crops the file to the mark with CSS and the file's own white canvas
-becomes a small light brand tile (icon: crop box 298,78 104×104; wordmark: 156,60 388×112).
-
-Rules:
-- Do not recolour, invert, stretch, add effects to, or redraw the logo. Do not place it on the accent colour.
-- Keep at least the built-in tile padding around the mark; minimum icon size 24 px.
-- The product name next to the icon in the sidebar is plain text ("HookRelay", Geist Sans 600), not a recreated logo.
-- **To use a dark-background variant later:** add it to `/logo` and `web/public/brand/`, then point the `src`
-  and crop box in `BrandLogo` at it. Nothing else changes.
-- The favicon uses `logo-icon.svg` as is; because of its wide white canvas the browser shows it small. A square,
-  tightly cropped icon file would fix that.
+The files are light-background artwork (700 × 260 white canvas, navy mark, one indigo stroke). `BrandLogo` crops the
+file with CSS and its own white canvas becomes a light tile: a round 34 px tile in the top bar, the wordmark on the
+sign-in page. Never recolour, invert or redraw it. A dark-background variant would only need a new `src` and crop box
+in `BrandLogo`.
 
 ---
 
 ## 6. Layout
 
 ```
-┌─────────────┬──────────────────────────────────────────────┐
-│ ▣ HookRelay │  Page title                      [actions]   │  header: title + one-line description
-│             │  description                                 │
-│ Overview    ├──────────────────────────────────────────────┤
-│ Events      │  [filters ……………………………………………………]            │  filters directly above the data
-│ Deliveries  │  ┌──────────────────────────────────────────┐ │
-│ Endpoints   │  │ table / cards                            │ │
-│ ─────────── │  └──────────────────────────────────────────┘ │
-│ Settings    │  ← Newer                           Older →   │  cursor pagination
-│             │                                              │
-│ ● API ok    │                                              │
-│ Project     │                                              │
-└─────────────┴──────────────────────────────────────────────┘
+╭────────────────────────────────────────────────────────────────────────────╮
+│ (◐) HookRelay        ( ● Go to a section, or paste an ID…   ⌘K )   ☀  🔔•  │  top bar (glass pill)
+╰────────────────────────────────────────────────────────────────────────────╯
+╭──┬─────────────────────────────────────────────────────────────────────────╮
+│▣ │  Overview                                        • Live (1h|24h|7d|30d) │  view head
+│◉ │  2026-11-28 00:28 UTC → 2026-11-29 00:28 UTC                            │
+│∿ │  ┌─hero──┐ ┌──────┐ ┌──────┐ ┌──────┐                                   │  metrics
+│⌁ │  └───────┘ └──────┘ └──────┘ └──────┘                                   │
+│⚙ │  ┌ ring ───────────┐ ┌ latency bars ──────────┐                         │  panels
+╰──┤  └─────────────────┘ └────────────────────────┘                         │
+   │                ╭ Overview · Events · Deliveries · Endpoints · Settings ╮│  bottom dock
+   ╰────────────────┴───────────────────────────────────────────────────────╯╯
+ ● API connected localhost:8080                                     ⎋ Sign out    footer chips
 ```
 
-- **Sidebar** 240 px, background colour, right border. Nav items `h-8 rounded-md text-sm`; active item:
-  `bg-surface text-foreground` with a 2 px indigo indicator on the left. Icons 16 px lucide, muted unless active.
-- **Context area** at the bottom of the sidebar: API connection status (live dot from `/readyz`) and the optional
-  project label. Sign-out lives in Settings.
-- **Mobile (< 768 px):** sidebar collapses into a top bar with the icon logo and a menu button that opens the
-  nav in a `Sheet`.
-- **Content** max width `max-w-7xl`, left aligned under the header. Detail pages use a two-column grid on
-  `lg` (main + 320 px metadata column), single column below.
-- **Page header** (`PageHeader`): title, optional description, optional actions on the right, optional
-  breadcrumb ("Deliveries / 5f1ef97d…") on detail pages.
+- **Top bar:** logo tile + product name + project label; the command bar (opens the palette); theme toggle;
+  notifications (dot when there are unseen dead deliveries).
+- **Stage:** one frosted container per page, max 1380 px wide, with the view head (title, one-line description,
+  actions on the right) and the page's panels.
+- **Docks:** the side dock (icons, tooltip on hover) floats on the stage's left edge; the bottom dock (labels) floats on
+  its bottom edge. Both show the active section with an indigo indicator that slides between items.
+- **Footer:** API status chip (from `/readyz`) and sign-out.
+- **Mobile (< 760 px):** the top bar wraps the command bar onto its own row; the side dock hides; the bottom dock becomes
+  a fixed, near-opaque tab bar with short labels; metric grids go to two columns.
 
 ---
 
 ## 7. Components
 
-Foundation: **shadcn/ui** (`base-nova` style, Base UI primitives), the only component library. Adjusted from the
-defaults: cards and tables use the 1 px border and `rounded-lg`, table headers are 12 px muted, tooltips use the
-elevated surface, and modal overlays are a plain 60 % dim (no backdrop blur). Components are
-owned source in `web/src/components/ui/` and themed via the CSS variables above. 21st.dev's registry now
-requires an authenticated account; its shadcn components are the same source as these. Before adding a
-component from anywhere: check `components/ui/` first, adapt it to these tokens, and don't add a second
-library for something shadcn already covers.
-
-| Component | Where | Notes |
+| Component | File | Notes |
 |---|---|---|
-| `Button` | everywhere | `default` (indigo) for the one primary action per view; `outline` for secondary; `ghost` for toolbar/icon; `destructive` for delete. Sizes `sm`/`default`. |
-| `Card` | stats, detail panels | Surface colour, 1 px border, no shadow. |
-| `Table` | lists | Header `text-xs text-muted-foreground`, rows `hover:bg-elevated/50`, whole row clickable via a link in the first cell. |
-| `StatusBadge` | lists, details | Dot + label from `lib/status.ts`. |
-| `Mono` / `CopyButton` | IDs, URLs, secrets | Shortened ID, tooltip with full value, copy to clipboard. |
-| `Dialog` | create/edit endpoint, reveal secret | Max width `sm:max-w-lg`. |
-| `AlertDialog` | delete endpoint, manual retry, disable endpoint | States the consequence in one sentence; destructive confirm button. |
-| `Tabs` | payload Raw / Formatted | |
-| `Skeleton` | `loading.tsx` per route | Mirrors the final layout so nothing jumps. |
-| `EmptyState` / `ErrorState` | lists, detail pages | Icon, one-line explanation, one action. Error state offers "Try again". |
-| `Sonner` toasts | after mutations | Success: short past tense ("Endpoint created"). Error: the API's message. Bottom right. |
-| Charts (Recharts) | Overview | See §8. |
-| `JsonViewer` | event payloads | Raw (exact bytes) and Formatted (syntax-highlighted) tabs; rendered as React text nodes, never as HTML. |
+| `GlassShell` | `components/ui/glassy-dashboard.tsx` | Top bar, docks, stage, footer, command palette, notifications, theme toggle |
+| `Ring`, `GroupedBars`, `Legend`, `Counter` | same | The component's charts and counters, fed by real data |
+| `Panel`, `Metric`, `Segmented` | `components/glass.tsx` | Server-safe; `Metric tone="brand"` is the indigo hero card, `tone="dead"` colours the value |
+| `PageHeader` | `components/page-header.tsx` | The glass view head (breadcrumb on detail pages) |
+| shadcn/ui primitives | `components/ui/*` | Restyled once: `Card` = glass panel, `Table` = glass table, `Button` = pill, `Input` = inner surface, `Dialog` = frosted sheet |
+| `StatusBadge`, `MonoId`, `CopyButton`, `Time`, `EmptyState`/`ErrorState`, `Pagination`, filters, `JsonViewer` | `components/*` | Unchanged behaviour, glass styling |
 
-### Interaction and motion
+shadcn/ui (`base-nova`, Base UI) remains the only component library. New UI starts from these pieces; don't add another
+library for something they cover.
 
-- Transitions: colour/opacity only, 150 ms. No layout animation, no parallax, no animated counters.
-  `prefers-reduced-motion` disables transitions globally.
-- Focus: every interactive element shows the 2 px indigo ring (`focus-visible:ring-ring/50`). Never remove outlines.
+### Command palette
+
+Opens from the top bar or **⌘K / Ctrl+K**. Type to filter sections and shortcuts ("Dead deliveries", "Deliveries in
+progress"); Enter opens the first result. Pasting a UUID offers "Open delivery / event / endpoint" for that ID.
+
+### Motion (GSAP)
+
+- **Entrance** (staggered rise of panels, bars growing, ring drawing, tracks filling) runs only on **client-side
+  navigation** between pages. It never runs on the first page load (GSAP's inline styles would race React hydration)
+  and never on polling refreshes.
+- **Counters** count up once when they first appear; later polled values are applied without re-animating.
+- The dock indicator slides between items (CSS transition). Dialogs fade/zoom briefly.
+- `prefers-reduced-motion`: no GSAP animation at all, and CSS transitions are cut to ~0.
+- No looping, parallax or decorative animation.
+
+### Interaction
+
+- Focus: every interactive element shows the indigo focus ring.
 - Destructive or state-changing actions (delete, disable, retry, reveal secret) always confirm first.
-- After a mutation: toast, then refresh the affected data with `router.refresh()` from the calling component.
-  (Server actions don't call `refresh()` from `next/cache`; see `web/README.md`.)
-- Polling: `AutoRefresh` refreshes server data on an interval (Overview 15 s, lists 10 s, details 5 s), never
-  overlapping, paused while the tab is hidden, immediate refresh when it becomes visible again.
+- After a mutation: toast, then `router.refresh()` from the calling component (server actions don't call `refresh()`;
+  see `web/README.md`).
+- Polling: `AutoRefresh` (5–15 s), never overlapping, paused in hidden tabs.
 
 ---
 
@@ -220,42 +208,37 @@ library for something shadcn already covers.
 
 | Value | Format | Example |
 |---|---|---|
-| Timestamp in tables | relative + absolute tooltip, mono | `3m ago` → `2026-11-28 16:38:54 UTC` |
+| Timestamp in tables | relative, absolute UTC on hover, mono | `3m ago` |
 | Timestamp in details | absolute UTC, mono | `2026-11-28 16:38:54.702 UTC` |
 | Duration | ms below 1 s, else s with 2 decimals | `126 ms`, `10.00 s` |
-| Rate | percent, 1 decimal | `98.9%` |
+| Rate | percent, 1 decimal, in a tinted pill on metric cards | `81.0%` |
 | Count | thousands separators, tabular | `12,480` |
-| Missing / null | em dash, muted | `—` |
-| HTTP status | mono, coloured by class (2xx succeeded, 4xx/5xx failed) | `503` |
-| URL | mono, truncated in the middle in tables, full in details | |
+| Missing / null | em dash | `—` |
+| HTTP status | mono, green 2xx / red otherwise | `503` |
 
-**JSON** (payload viewer): keys `text-brand-text`, strings `text-status-succeeded`, numbers `text-status-waiting`,
-`true`/`false`/`null` `text-status-active`, punctuation muted. Formatting re-indents the original tokens, so every
-literal is shown exactly as received; above 20,000 tokens the formatted view is plain text.
+**Charts:** the ring shows parts of a whole (deliveries by status) with a selectable legend; grouped bars compare series
+per group (successful vs failed latency at avg/p50/p95). Exact figures always appear next to a chart. No time series
+until the API offers buckets.
 
-**Charts** (Recharts, Overview only): bars, not pies; one series colour per meaning (status colours for
-status breakdown; indigo for successful-attempt latency, red for failed-attempt latency). Grid lines
-`#334155` at 50 % opacity, axis labels 12 px muted, tooltips on the elevated surface. Show the exact numbers
-next to or under every chart; a chart never replaces the figure.
+**JSON:** keys `text-brand-text`, strings succeeded colour, numbers waiting colour, `true/false/null` active colour,
+punctuation muted. Literals are shown exactly as received.
 
 ---
 
 ## 9. Security-related UI rules
 
-- The browser never receives the HookRelay API key; all API calls are server-side (`lib/api/client.ts`, `server-only`).
-- Signing secrets are shown only after an explicit "Reveal" click (confirmed), kept in component state only,
-  cleared when the dialog closes and auto-hidden after 60 s. Never in URLs, `localStorage` or logs.
-- Event payloads and response bodies are untrusted: rendered as text (React escapes), never via
-  `dangerouslySetInnerHTML`, never as links.
-- Copy buttons copy exactly the displayed value; nothing sensitive is pre-selected.
+- The browser never receives the HookRelay API key; all API calls are server-side.
+- Signing secrets appear only after an explicit confirm, live in dialog state only, hide after 60 s.
+- Payloads and response bodies are untrusted: rendered as text, never as HTML or links.
+- The theme cookie is the only client-written cookie; it holds `dark` or `light` and nothing else.
 
 ---
 
 ## 10. Checklist for a new screen
 
-- [ ] Uses `PageHeader`, cards/tables from `components/ui`, no new colours.
-- [ ] Status via `StatusBadge`; numbers `tabular`; IDs/timestamps `font-mono`.
-- [ ] `loading.tsx` skeleton, empty state and error state with retry.
-- [ ] Works at 375 px wide.
-- [ ] Keyboard reachable, visible focus, every icon-only button has an `aria-label`.
-- [ ] Data comes from the server-side API client; no secrets in client components.
+- [ ] `PageHeader` + `Panel`/`Card`/`Metric` from the glass set; no new colours or radii.
+- [ ] Status via `StatusBadge` / `data-series`; numbers tabular; IDs and timestamps mono.
+- [ ] Works in dark **and** light, and at 375 px wide.
+- [ ] `loading.tsx` skeleton, empty state, error state with retry.
+- [ ] Entrance elements carry `data-gd-enter`; no animation that isn't gated like §7.
+- [ ] Keyboard reachable, visible focus, icon-only buttons have an `aria-label`.

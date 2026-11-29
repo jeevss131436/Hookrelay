@@ -57,7 +57,7 @@ export default async function EventPage({ params }: PageProps<"/events/[id]">) {
             </CardContent>
           </Card>
 
-          <Card className="py-0">
+          <Card className="p-2">
             <CardHeader className="pt-4">
               <CardTitle className="text-sm font-medium">Deliveries</CardTitle>
               <CardAction>

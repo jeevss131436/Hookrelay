@@ -2,7 +2,12 @@
 
 The operator dashboard for HookRelay: delivery stats, events with their exact payloads, deliveries with the full
 attempt history and manual retry, and endpoint management. Next.js 16 (App Router) + TypeScript + Tailwind CSS v4 +
-shadcn/ui, styled with the Midnight Indigo design system in [`docs/UI.md`](../docs/UI.md).
+shadcn/ui + GSAP. The glass UI is adapted from the 21st.dev **Glassy Dashboard** component
+(`src/components/ui/glassy-dashboard.tsx`) on the Midnight Indigo palette, with dark and light themes; see
+[`docs/UI.md`](../docs/UI.md).
+
+Navigation: the glass top bar (command bar with **⌘K / Ctrl+K** to jump to a section or paste an event/delivery/endpoint
+ID, theme toggle, dead-delivery notifications) and the side/bottom docks.
 
 It is a thin client of the Go API: every request goes **server-side** to the HookRelay REST API
 ([`docs/API.md`](../docs/API.md)) with a project API key. The dashboard never talks to PostgreSQL or Redis and the API
@@ -114,8 +119,11 @@ src/app/(dashboard)/         protected pages (layout runs requireSession)
   page.tsx                   Overview
   events/ deliveries/ endpoints/ settings/
   */actions.ts               server actions (only actions are exported)
-src/components/ui/           shadcn/ui primitives (base-nova, Base UI), themed via CSS variables
-src/components/              dashboard components (shell, tables, filters, JSON viewer, timeline…)
+src/components/ui/           shadcn/ui primitives (base-nova, Base UI), restyled as glass via CSS variables
+src/components/ui/glassy-dashboard.tsx  glass shell (top bar, docks, stage), command palette, charts, counters
+src/components/glass.tsx     server-safe glass Panel, Metric, Segmented
+src/components/              dashboard components (tables, filters, JSON viewer, timeline…)
+src/app/glass.css            glass styles (components layer); tokens in globals.css
 src/lib/api/                 server-only API client, types, errors
 src/lib/auth/                session tokens, cookie, rate limit, DAL, sign-in/out actions
 src/lib/                     env, filters/pagination, formatting, status colours, JSON utilities

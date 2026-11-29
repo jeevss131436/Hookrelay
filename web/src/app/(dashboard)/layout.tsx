@@ -1,9 +1,11 @@
-import { AppShell } from "@/components/shell/app-shell";
-import { type Connection, ConnectionStatus } from "@/components/shell/connection-status";
+import { cookies } from "next/headers";
+
+import { type Connection, type DeadNotice, GlassShell } from "@/components/ui/glassy-dashboard";
 import { api } from "@/lib/api/client";
 import { requireSession } from "@/lib/auth/dal";
 import { readServerConfig } from "@/lib/env";
 import { load } from "@/lib/load";
+import { THEME_COOKIE, parseTheme } from "@/lib/theme";
 
 async function connection(): Promise<Connection> {
   const r = await load(() => api().readiness());
@@ -18,17 +20,33 @@ async function connection(): Promise<Connection> {
   return { state: "degraded", detail };
 }
 
+async function deadDeliveries(): Promise<DeadNotice[]> {
+  const r = await load(() => api().listDeliveries({ status: ["dead"], limit: 5 }));
+  if (!r.ok) return [];
+  return r.data.data.map(({ id, event_type, last_status_code, last_error, updated_at }) => ({
+    id,
+    event_type,
+    last_status_code,
+    last_error,
+    updated_at,
+  }));
+}
+
 export default async function DashboardLayout({ children }: LayoutProps<"/">) {
   // Authoritative session check for every dashboard page (the proxy is only optimistic).
   await requireSession();
   const config = readServerConfig();
+  const [conn, dead, jar] = await Promise.all([connection(), deadDeliveries(), cookies()]);
 
   return (
-    <AppShell
+    <GlassShell
       projectLabel={config.projectLabel}
-      context={<ConnectionStatus connection={await connection()} host={new URL(config.apiUrl).host} />}
+      connection={conn}
+      apiHost={new URL(config.apiUrl).host}
+      deadDeliveries={dead}
+      theme={parseTheme(jar.get(THEME_COOKIE)?.value)}
     >
       {children}
-    </AppShell>
+    </GlassShell>
   );
 }
