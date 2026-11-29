@@ -332,6 +332,7 @@ migration wins and this section should be fixed.
 - `(project_id, created_at DESC, id DESC)` on `events` and `deliveries`, and `(endpoint_id, created_at DESC, id DESC)` on `deliveries`, support cursor-paginated listings.
 - Added in `00002_read_api_indexes` (Phase 5): `deliveries (project_id, status, created_at DESC, id DESC)` for `GET /v1/deliveries?status=…` (without it a rare status such as `dead` is found by walking the project's whole listing index), and `events (project_id, event_type, created_at DESC, id DESC)` for `GET /v1/events?event_type=…`. Filtering deliveries by `event_type` joins `events` and is not separately indexed.
 - Lookups by `event_id` on `deliveries` use the `UNIQUE (event_id, endpoint_id)` index, so there is no separate index.
+- `delivery_attempts (project_id, finished_at) INCLUDE (error_kind, duration_ms)` serves `GET /v1/stats`. It replaced the plain `(project_id, finished_at)` index in `00003_attempt_stats_covering_index` (Phase 7), so the attempt aggregate is an index-only scan. The stats transaction also raises `work_mem` to 32 MB with transaction scope (`set_config(..., true)`), so the percentile sorts stay in memory. Measured: 30-day window 524 → 119 ms at 1.46M attempts (`docs/BENCHMARKS.md`).
 - `delivery_attempts (project_id, finished_at)` serves per-project stats windows.
 - `api_keys (project_id, created_at DESC)` serves key listings.
 

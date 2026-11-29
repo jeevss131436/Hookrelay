@@ -152,3 +152,19 @@ func (q *Queries) GetEventStats(ctx context.Context, arg GetEventStatsParams) (i
 	err := row.Scan(&total)
 	return total, err
 }
+
+const setStatsWorkMem = `-- name: SetStatsWorkMem :exec
+
+SELECT set_config('work_mem', '32MB', true)
+`
+
+// (A per-status rewrite, one index-only scan per enum value, was measured in
+// Phase 7 and rejected: slower as a prepared statement. docs/BENCHMARKS.md.)
+// Sorting a long window's attempt durations for the percentiles spills to disk
+// at the default 4MB work_mem. Raised for the stats transaction only (SET
+// LOCAL semantics: it ends with the transaction, so it is safe behind a
+// transaction-mode pooler). At most two such sorts run per stats request.
+func (q *Queries) SetStatsWorkMem(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, setStatsWorkMem)
+	return err
+}

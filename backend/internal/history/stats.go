@@ -71,6 +71,9 @@ func (s *Service) Stats(ctx context.Context, projectID pgtype.UUID, from, to tim
 		at sqlcgen.GetAttemptStatsRow
 	)
 	err := s.store.InSnapshot(ctx, func(q *sqlcgen.Queries) error {
+		if err := q.SetStatsWorkMem(ctx); err != nil {
+			return fmt.Errorf("stats work_mem: %w", err)
+		}
 		var err error
 		if out.Events, err = q.GetEventStats(ctx, sqlcgen.GetEventStatsParams{
 			ProjectID: projectID, WindowStart: from, WindowEnd: to,
