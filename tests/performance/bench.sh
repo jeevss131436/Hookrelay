@@ -13,6 +13,8 @@
 #   tests/performance/bench.sh report RUN_ID # pipeline timings from Postgres for one k6 run
 #   tests/performance/bench.sh explain       # EXPLAIN ANALYZE of the hot queries
 #   tests/performance/bench.sh pool          # Postgres connections by application/state
+#   tests/performance/bench.sh stats         # GET /v1/stats query timings (RUNS=7)
+#   tests/performance/bench.sh migrate       # apply new migrations to the bench DB
 #   tests/performance/bench.sh metrics worker|api [regex]  # Prometheus metrics of a process
 #   tests/performance/bench.sh restart worker|api   # pick up new HOOKRELAY_* env
 #   tests/performance/bench.sh down [--drop] # stop processes (and drop the bench DB)
@@ -236,6 +238,54 @@ cmd_explain() {
   echo "full plans: $out"
 }
 
+cmd_stats() { # GET /v1/stats query timings: warm medians per window (RUNS=7)
+  local project out runs=${RUNS:-7} script
+  project=$(psql_bench -tA -c "SELECT project_id FROM api_keys ORDER BY created_at LIMIT 1")
+  out="$STATE/results/stats-$(date +%Y%m%d%H%M%S).txt"
+  script=$(
+    cat "$HERE/sql/stats-bench.sql"
+    echo '\o /dev/null'
+    for q in stats_events stats_deliveries stats_deliveries_perstatus stats_attempts:4MB stats_attempts:32MB; do
+      name=${q%%:*}; wm=${q#*:}; [ "$wm" = "$q" ] && wm=4MB
+      echo "SET work_mem = '$wm';"
+      for w in '1 hour' '24 hours' '7 days' '30 days' '90 days'; do
+        args="('$project', now() - interval '$w', now())"
+        echo "EXECUTE $name$args;"            # warm-up (not timed)
+        echo "\echo '### $name|$w|$wm'"
+        echo '\timing on'
+        for _ in $(seq 1 "$runs"); do echo "EXECUTE $name$args;"; done
+        echo '\timing off'
+      done
+      echo "DEALLOCATE $name;"
+      grep -A40 "^PREPARE $name(" "$HERE/sql/stats-bench.sql" | sed '/^$/q'  # re-prepare: fresh plan cache per work_mem
+    done
+    echo '\o'
+    echo "SELECT indexname, pg_size_pretty(pg_relation_size(indexname::regclass)) AS size FROM pg_indexes"
+    echo "WHERE tablename = 'delivery_attempts' AND indexname LIKE 'delivery_attempts_project_finished%';"
+  )
+  {
+    psql_bench -q <<<"$script" | awk -v runs="$runs" '
+      /^### /{ key=substr($0,5); n=0; next }
+      /^Time: /{ if (key != "") { v[key, ++n]=$2; cnt[key]=n; if (!(key in seen)) { order[++k]=key; seen[key]=1 } } next }
+      { print }
+      END {
+        printf "\n%-24s %-9s %-6s %10s %10s %14s\n", "query", "window", "wm", "median_ms", "min_ms", "median_6+_ms"
+        for (i=1; i<=k; i++) { key=order[i]; m=cnt[key]
+          delete a; delete b; nb=0
+          for (j=1; j<=m; j++) { a[j]=v[key,j]+0; if (j>5) b[++nb]=v[key,j]+0 }
+          asort(a); if (nb) asort(b)
+          split(key, f, "|")
+          printf "%-24s %-9s %-6s %10.1f %10.1f %14s\n", f[1], f[2], f[3], a[int((m+1)/2)], a[1], nb ? sprintf("%.1f", b[int((nb+1)/2)]) : "-"
+        }
+      }'
+  } | tee "$out"
+}
+
+cmd_migrate() { # apply pending migrations to the bench DB (e.g. after `git pull`)
+  run_env "$STATE/bin/hookrelay" migrate up >/dev/null
+  run_env "$STATE/bin/hookrelay" migrate version
+}
+
 cmd_metrics() { # worker|api [regex]
   local addr=$WORKER_METRICS
   [ "${1:-worker}" = api ] && addr=$API_METRICS
@@ -247,6 +297,6 @@ cmd_pool() {
 }
 
 case "${1:-}" in
-  up | start | build | down | seed | k6 | report | explain | pool | restart | metrics) c=$1; shift; "cmd_$c" "$@" ;;
+  up | start | build | down | seed | k6 | report | explain | stats | migrate | pool | restart | metrics) c=$1; shift; "cmd_$c" "$@" ;;
   *) sed -n '2,22p' "$0"; exit 2 ;;
 esac
