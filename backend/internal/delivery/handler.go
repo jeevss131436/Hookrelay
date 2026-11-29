@@ -50,6 +50,8 @@ type HandlerOptions struct {
 	Lease time.Duration
 	// Backoff schedules retries; the zero value means backoff.Default().
 	Backoff backoff.Policy
+	// Metrics, if set, records outcomes and timings (optional).
+	Metrics *Metrics
 }
 
 // Handler processes delivery tasks: claim tx, then HTTP with no tx open,
@@ -60,6 +62,7 @@ type Handler struct {
 	sender  *Sender
 	lease   time.Duration
 	backoff backoff.Policy
+	metrics *Metrics
 	log     *slog.Logger
 }
 
@@ -71,7 +74,7 @@ func NewHandler(st *store.Store, cipher *secrets.Cipher, sender *Sender, o Handl
 	if o.Backoff.Base() <= 0 {
 		o.Backoff = backoff.Default()
 	}
-	return &Handler{store: st, cipher: cipher, sender: sender, lease: o.Lease, backoff: o.Backoff, log: log}
+	return &Handler{store: st, cipher: cipher, sender: sender, lease: o.Lease, backoff: o.Backoff, metrics: o.Metrics, log: log}
 }
 
 // ProcessTask implements asynq.Handler. It returns nil whenever the outcome
@@ -92,6 +95,18 @@ func (h *Handler) ProcessTask(ctx context.Context, t *asynq.Task) error {
 
 // Deliver runs one delivery attempt for p and reports what happened.
 func (h *Handler) Deliver(ctx context.Context, p Payload) (Outcome, error) {
+	start := time.Now()
+	outcome, err := h.deliver(ctx, p)
+	if err != nil {
+		h.metrics.outcome("error")
+	} else {
+		h.metrics.outcome(string(outcome))
+	}
+	h.metrics.took(time.Since(start))
+	return outcome, err
+}
+
+func (h *Handler) deliver(ctx context.Context, p Payload) (Outcome, error) {
 	log := h.log.With(
 		slog.String("delivery_id", p.DeliveryID.String()),
 		slog.String("project_id", p.ProjectID.String()),
@@ -108,6 +123,7 @@ func (h *Handler) Deliver(ctx context.Context, p Payload) (Outcome, error) {
 			slog.Int("task_attempt_count", int(p.AttemptCount)))
 		return c.outcome, nil
 	}
+	h.metrics.waited(c.row.QueueWaitMs)
 	log = log.With(
 		slog.String("event_id", c.row.EventID.String()),
 		slog.String("endpoint_id", c.row.EndpointID.String()),
@@ -129,6 +145,7 @@ func (h *Handler) Deliver(ctx context.Context, p Payload) (Outcome, error) {
 		return "", fmt.Errorf("sign delivery: %w", err)
 	}
 	res := h.sender.Send(ctx, Request{URL: c.target.URL, Headers: headers, Body: c.target.Payload})
+	h.metrics.sent(res)
 
 	// 3. Record (short tx).
 	outcome, next, err := h.record(ctx, p, c.row.AttemptCount, res)
