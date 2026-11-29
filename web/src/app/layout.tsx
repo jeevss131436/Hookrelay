@@ -13,7 +13,6 @@ import "./glass.css";
 export const metadata: Metadata = {
   title: { default: "HookRelay", template: "%s · HookRelay" },
   description: "Webhook delivery dashboard",
-  icons: { icon: "/brand/logo-icon.svg" },
   // The dashboard is a private operator tool.
   robots: { index: false, follow: false },
 };

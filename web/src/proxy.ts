@@ -37,6 +37,6 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   // Everything except Next internals (/_next/: static assets, images, dev
-  // HMR) and the public brand files.
-  matcher: ["/((?!_next/|brand/|favicon.ico|robots.txt).*)"],
+  // HMR), the public brand files and the tab icon (app/icon.svg).
+  matcher: ["/((?!_next/|brand/|icon.svg|favicon.ico|robots.txt).*)"],
 };
