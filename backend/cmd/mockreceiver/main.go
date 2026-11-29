@@ -2,6 +2,7 @@
 // deliveries. It verifies signatures when MOCKRECEIVER_SECRET (the endpoint's
 // whsec_ secret) is set, logs each webhook-id as JSON (so duplicates can be
 // counted), and supports ?status=, ?latency_ms= and ?fail_rate= on the URL.
+// GET /_stats returns counters (requests, unique webhook-ids, duplicates).
 //
 //	go run ./cmd/mockreceiver -addr 127.0.0.1:9000
 //
@@ -25,9 +26,15 @@ import (
 
 func main() {
 	addr := flag.String("addr", "127.0.0.1:9000", "listen address")
+	verbose := flag.Bool("v", false, "log every webhook (default: only duplicates and errors)")
+	load := flag.Bool("load", false, "load-test mode: don't keep request bodies in memory")
 	flag.Parse()
 
-	log := slog.New(slog.NewJSONHandler(os.Stdout, nil)).With(slog.String("cmd", "mockreceiver"))
+	level := slog.LevelInfo
+	if *verbose {
+		level = slog.LevelDebug
+	}
+	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level})).With(slog.String("cmd", "mockreceiver"))
 	secret := os.Getenv("MOCKRECEIVER_SECRET")
 	if secret == "" {
 		log.Warn("MOCKRECEIVER_SECRET not set: signatures are NOT verified")
@@ -35,7 +42,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              *addr,
-		Handler:           mockreceiver.New(secret, log),
+		Handler:           mockreceiver.NewWithOptions(secret, log, mockreceiver.Options{DiscardRequests: *load}),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

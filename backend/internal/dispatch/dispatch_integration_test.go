@@ -324,7 +324,9 @@ func TestDispatchRecoversWhenRedisComesBack(t *testing.T) {
 	ids := e.ingestN(5)
 	q := newFakeQueue()
 	q.failAt = 3 // Redis dies in the middle of the batch
-	d := e.dispatcher(q, DispatcherOptions{RedisRetryDelay: time.Millisecond})
+	// Sequential enqueue, so the counts are exact (the concurrent case is
+	// TestDispatchConcurrentEnqueueOutageReleasesExactlyTheUnenqueued).
+	d := e.dispatcher(q, DispatcherOptions{RedisRetryDelay: time.Millisecond, EnqueueConcurrency: 1})
 
 	n, err := d.RunOnce(e.ctx)
 	if err == nil || n != 2 {
@@ -349,6 +351,50 @@ func TestDispatchRecoversWhenRedisComesBack(t *testing.T) {
 			t.Errorf("delivery %s is %s", id.String(), s)
 		}
 	}
+}
+
+// Redis dies while a batch is being enqueued concurrently: enqueues already
+// in flight may still land. Whatever the interleaving, every row must end up
+// either 'queued' with exactly one task in Redis, or released to 'scheduled'
+// with none, and the dispatcher's count must match.
+func TestDispatchConcurrentEnqueueOutageReleasesExactlyTheUnenqueued(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.endpoint("http://127.0.0.1:1/a")
+	ids := e.ingestN(50)
+	q := &outageQueue{fakeQueue: newFakeQueue(), failFrom: 20}
+	d := e.dispatcher(q, DispatcherOptions{BatchSize: 50, EnqueueConcurrency: 8, RedisRetryDelay: time.Hour})
+
+	n, err := d.RunOnce(e.ctx)
+	if err == nil {
+		t.Fatal("expected an enqueue error")
+	}
+	queued := e.count(`SELECT count(*) FROM deliveries WHERE status = 'queued'`)
+	scheduled := e.count(`SELECT count(*) FROM deliveries WHERE status = 'scheduled'`)
+	if queued != n || queued+scheduled != len(ids) || q.len() != queued {
+		t.Fatalf("n=%d queued=%d scheduled=%d tasks=%d; want queued == n == tasks and queued+scheduled == %d",
+			n, queued, scheduled, q.len(), len(ids))
+	}
+	for _, id := range ids {
+		hasTask := len(q.payloadFor(id)) == 1
+		if s := e.get(id).Status; (s == sqlcgen.DeliveryStatusQueued) != hasTask {
+			t.Fatalf("delivery %s: status %s but task in Redis = %v", id.String(), s, hasTask)
+		}
+	}
+}
+
+// outageQueue fails every enqueue from the failFrom-th call on (Redis gone).
+type outageQueue struct {
+	*fakeQueue
+	failFrom int
+	calls    atomic.Int32
+}
+
+func (o *outageQueue) EnqueueContext(ctx context.Context, t *asynq.Task, opts ...asynq.Option) (*asynq.TaskInfo, error) {
+	if int(o.calls.Add(1)) >= o.failFrom {
+		return nil, errors.New("dial tcp 127.0.0.1:6379: connect: connection refused")
+	}
+	return o.fakeQueue.EnqueueContext(ctx, t, opts...)
 }
 
 // The dispatcher dies after moving rows to 'queued' but before enqueueing.

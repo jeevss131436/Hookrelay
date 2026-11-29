@@ -16,6 +16,7 @@ import (
 	"github.com/jeevss131436/Hookrelay/backend/internal/history"
 	"github.com/jeevss131436/Hookrelay/backend/internal/httpapi"
 	"github.com/jeevss131436/Hookrelay/backend/internal/ingest"
+	"github.com/jeevss131436/Hookrelay/backend/internal/metrics"
 	"github.com/jeevss131436/Hookrelay/backend/internal/secrets"
 	"github.com/jeevss131436/Hookrelay/backend/internal/ssrf"
 	"github.com/jeevss131436/Hookrelay/backend/internal/store"
@@ -29,11 +30,21 @@ func runAPI(ctx context.Context, e *cmdEnv) error {
 
 	// Neither client connects eagerly: the API starts even if a dependency is
 	// down and reports it through /readyz instead of crash-looping.
-	pool, err := store.NewPool(ctx, cfg.DatabaseURL)
+	pool, err := store.NewPoolWithOptions(ctx, cfg.DatabaseURL, store.PoolOptions{
+		MaxConns: cfg.DBMaxConns, DefaultMaxConns: apiDefaultMaxConns, ApplicationName: "hookrelay-api",
+	})
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
+
+	reg := metrics.New()
+	store.RegisterPoolMetrics(reg, pool)
+	waitMetrics, err := startMetrics(ctx, cfg.MetricsAddr, reg, log)
+	if err != nil {
+		return err
+	}
+	defer waitMetrics()
 
 	redisOpts, err := redis.ParseURL(cfg.RedisURL)
 	if err != nil {
@@ -57,6 +68,7 @@ func runAPI(ctx context.Context, e *cmdEnv) error {
 		ingest.NewService(st),
 		history.NewService(st),
 	)
+	api.SetIngestMetrics(httpapi.NewIngestMetrics(reg))
 	if cfg.AllowPrivateTargets {
 		log.Warn("HOOKRELAY_ALLOW_PRIVATE_TARGETS=true: SSRF address checks are disabled (development only)")
 	}
@@ -64,7 +76,7 @@ func runAPI(ctx context.Context, e *cmdEnv) error {
 	srv := &http.Server{
 		Handler: httpapi.NewRouter(log,
 			[]httpapi.Check{httpapi.PostgresCheck(pool), httpapi.RedisCheck(rdb)},
-			api.Routes()),
+			api.Routes(), httpapi.NewHTTPMetrics(reg).Middleware),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,

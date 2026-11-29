@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jeevss131436/Hookrelay/backend/internal/backoff"
+	"github.com/jeevss131436/Hookrelay/backend/internal/metrics"
 	"github.com/jeevss131436/Hookrelay/backend/internal/store"
 	"github.com/jeevss131436/Hookrelay/backend/internal/store/sqlcgen"
 )
@@ -25,6 +26,24 @@ type ReaperOptions struct {
 	// Backoff is the delivery retry policy: the same one the worker uses,
 	// so a lost attempt is retried exactly like a failed one.
 	Backoff backoff.Policy
+	// Metrics, if set, counts recoveries (optional).
+	Metrics *ReapMetrics
+}
+
+// ReapMetrics instruments the reaper. A nil value records nothing.
+type ReapMetrics struct {
+	recovered *metrics.CounterVec
+	errors    *metrics.CounterVec
+}
+
+// NewReapMetrics registers the reaper metrics on reg.
+func NewReapMetrics(reg *metrics.Registry) *ReapMetrics {
+	return &ReapMetrics{
+		recovered: reg.NewCounterVec("hookrelay_reaper_recovered_total",
+			"Deliveries recovered by the reaper: requeued (stale queued, no attempt used), rescheduled or dead (worker lost mid-attempt).",
+			"kind"),
+		errors: reg.NewCounterVec("hookrelay_reaper_errors_total", "Failed reaper passes."),
+	}
 }
 
 // ReapResult counts what one pass did.
@@ -67,6 +86,14 @@ func (r *Reaper) Run(ctx context.Context) {
 		res, err := r.RunOnce(ctx)
 		if err != nil {
 			r.log.Warn("reaper pass failed; will retry", slog.String("error", err.Error()))
+		}
+		if m := r.opts.Metrics; m != nil {
+			if err != nil {
+				m.errors.Inc()
+			}
+			m.recovered.Add(uint64(res.Requeued), "requeued")     //nolint:gosec // counts are >= 0
+			m.recovered.Add(uint64(res.Scheduled), "rescheduled") //nolint:gosec // counts are >= 0
+			m.recovered.Add(uint64(res.Dead), "dead")             //nolint:gosec // counts are >= 0
 		}
 		if res.Requeued > 0 || res.Scheduled > 0 || res.Dead > 0 {
 			r.log.Info("reaper recovered deliveries", slog.Int64("requeued_stale_queued", res.Requeued),

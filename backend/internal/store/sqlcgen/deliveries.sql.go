@@ -59,7 +59,10 @@ WHERE project_id = $2
   AND status = 'queued'
   AND attempt_count = $4
   AND queued_at = $5::timestamptz
-RETURNING attempt_count, max_attempts, event_id, endpoint_id
+RETURNING attempt_count, max_attempts, event_id, endpoint_id,
+  -- Time from dispatch to claim on the database clock (Redis wait + pickup),
+  -- for the queue-wait metric. Skew-free: both ends are now() in Postgres.
+  (extract(epoch FROM now() - queued_at) * 1000)::bigint AS queue_wait_ms
 `
 
 type ClaimDeliveryParams struct {
@@ -75,6 +78,7 @@ type ClaimDeliveryRow struct {
 	MaxAttempts  int32
 	EventID      pgtype.UUID
 	EndpointID   pgtype.UUID
+	QueueWaitMs  int64
 }
 
 // The claim (D3): only the worker whose UPDATE matches 'queued' with the
@@ -96,6 +100,7 @@ func (q *Queries) ClaimDelivery(ctx context.Context, arg ClaimDeliveryParams) (C
 		&i.MaxAttempts,
 		&i.EventID,
 		&i.EndpointID,
+		&i.QueueWaitMs,
 	)
 	return i, err
 }
@@ -162,6 +167,54 @@ func (q *Queries) ClaimDueDeliveriesForDispatch(ctx context.Context, batchSize i
 		return nil, err
 	}
 	return items, nil
+}
+
+const countDispatchedDeliveries = `-- name: CountDispatchedDeliveries :many
+SELECT status::text AS status, count(*) AS n FROM deliveries
+WHERE status IN ('queued', 'in_flight')
+GROUP BY status
+`
+
+type CountDispatchedDeliveriesRow struct {
+	Status string
+	N      int64
+}
+
+// Deliveries handed to Redis or a worker (deliveries_stuck_idx).
+func (q *Queries) CountDispatchedDeliveries(ctx context.Context) ([]CountDispatchedDeliveriesRow, error) {
+	rows, err := q.db.Query(ctx, countDispatchedDeliveries)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountDispatchedDeliveriesRow{}
+	for rows.Next() {
+		var i CountDispatchedDeliveriesRow
+		if err := rows.Scan(&i.Status, &i.N); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const countDueDeliveries = `-- name: CountDueDeliveries :one
+SELECT count(*) FROM deliveries
+WHERE status IN ('pending', 'scheduled')
+  AND next_attempt_at <= now()
+`
+
+// Backlog gauges for the worker's metrics endpoint (system-wide counts only,
+// like the maintenance queries above; no tenant data is returned).
+// Due deliveries the dispatcher has not moved yet (deliveries_due_idx).
+func (q *Queries) CountDueDeliveries(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countDueDeliveries)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const getDelivery = `-- name: GetDelivery :one

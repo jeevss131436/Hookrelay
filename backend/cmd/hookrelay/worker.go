@@ -16,6 +16,7 @@ import (
 	"github.com/jeevss131436/Hookrelay/backend/internal/config"
 	"github.com/jeevss131436/Hookrelay/backend/internal/delivery"
 	"github.com/jeevss131436/Hookrelay/backend/internal/dispatch"
+	"github.com/jeevss131436/Hookrelay/backend/internal/metrics"
 	"github.com/jeevss131436/Hookrelay/backend/internal/secrets"
 	"github.com/jeevss131436/Hookrelay/backend/internal/store"
 )
@@ -47,12 +48,18 @@ func runRoles(ctx context.Context, e *cmdEnv, name string, r roles) error {
 	}
 	cfg, log := e.cfg, e.log
 
-	pool, err := connectPostgres(ctx, cfg.DatabaseURL)
+	pool, err := connectPostgres(ctx, cfg.DatabaseURL, store.PoolOptions{
+		MaxConns: cfg.DBMaxConns, DefaultMaxConns: workerDefaultMaxConns(cfg, r), ApplicationName: "hookrelay-" + name,
+	})
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
 	st := store.New(pool)
+
+	reg := metrics.New()
+	store.RegisterPoolMetrics(reg, pool)
+	registerBacklogMetrics(reg, st, log)
 	policy := backoff.Default() // one retry policy for the worker and the reaper
 
 	// The reaper needs only Postgres; everything else needs Redis. Fail fast
@@ -67,9 +74,18 @@ func runRoles(ctx context.Context, e *cmdEnv, name string, r roles) error {
 		defer func() { _ = rdb.Close() }()
 	}
 
+	if rdb != nil {
+		registerQueueMetrics(reg, rdb)
+	}
+	waitMetrics, err := startMetrics(ctx, cfg.MetricsAddr, reg, log)
+	if err != nil {
+		return err
+	}
+	defer waitMetrics()
+
 	var srv *asynq.Server
 	if r.handlers {
-		srv, err = startHandlers(cfg, log, st, rdb, policy)
+		srv, err = startHandlers(cfg, log, st, rdb, policy, delivery.NewMetrics(reg))
 		if err != nil {
 			return err
 		}
@@ -82,13 +98,14 @@ func runRoles(ctx context.Context, e *cmdEnv, name string, r roles) error {
 	if r.dispatcher {
 		d := dispatch.NewDispatcher(st, asynq.NewClientFromRedisClient(rdb), dispatch.DispatcherOptions{
 			Interval: cfg.DispatchInterval, BatchSize: cfg.DispatchBatchSize, TaskTimeout: cfg.TaskTimeout,
+			EnqueueConcurrency: cfg.DispatchEnqueueConcurrency, Metrics: dispatch.NewDispatchMetrics(reg),
 		}, log.With(slog.String("component", "dispatcher")))
 		wg.Go(func() { d.Run(loopCtx) })
 	}
 	if r.reaper {
 		rp := dispatch.NewReaper(st, dispatch.ReaperOptions{
 			Interval: cfg.ReaperInterval, BatchSize: cfg.ReaperBatchSize,
-			DispatchLease: cfg.DispatchLease, Backoff: policy,
+			DispatchLease: cfg.DispatchLease, Backoff: policy, Metrics: dispatch.NewReapMetrics(reg),
 		}, log.With(slog.String("component", "reaper")))
 		wg.Go(func() { rp.Run(loopCtx) })
 	}
@@ -110,8 +127,8 @@ func runRoles(ctx context.Context, e *cmdEnv, name string, r roles) error {
 	return nil
 }
 
-func connectPostgres(ctx context.Context, url string) (*pgxpool.Pool, error) {
-	pool, err := store.NewPool(ctx, url)
+func connectPostgres(ctx context.Context, url string, opts store.PoolOptions) (*pgxpool.Pool, error) {
+	pool, err := store.NewPoolWithOptions(ctx, url, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +142,7 @@ func connectPostgres(ctx context.Context, url string) (*pgxpool.Pool, error) {
 }
 
 // startHandlers starts the Asynq server that executes delivery tasks.
-func startHandlers(cfg *config.Config, log *slog.Logger, st *store.Store, rdb *redis.Client, policy backoff.Policy) (*asynq.Server, error) {
+func startHandlers(cfg *config.Config, log *slog.Logger, st *store.Store, rdb *redis.Client, policy backoff.Policy, m *delivery.Metrics) (*asynq.Server, error) {
 	cipher, err := secrets.NewCipher(cfg.EncryptionKey)
 	if err != nil {
 		return nil, fmt.Errorf("init secret cipher: %w", err)
@@ -138,11 +155,15 @@ func startHandlers(cfg *config.Config, log *slog.Logger, st *store.Store, rdb *r
 		AllowPrivate: cfg.AllowPrivateTargets,
 	})
 	handler := delivery.NewHandler(st, cipher, sender,
-		delivery.HandlerOptions{Lease: cfg.DeliveryLease, Backoff: policy}, log.With(slog.String("component", "delivery")))
+		delivery.HandlerOptions{Lease: cfg.DeliveryLease, Backoff: policy, Metrics: m}, log.With(slog.String("component", "delivery")))
 
 	asynqLog := log.With(slog.String("component", "asynq"))
 	srv := asynq.NewServerFromRedisClient(rdb, asynq.Config{
 		Concurrency: cfg.WorkerConcurrency,
+		// How long an idle worker waits before checking Redis again. Asynq
+		// polls (no blocking pop) and sleeps interval/2..interval*1.5 when the
+		// queue is empty, so this bounds the pickup delay for new tasks.
+		TaskCheckInterval: cfg.WorkerPollInterval,
 		// Handlers get ShutdownTimeout to finish in-flight HTTP calls on
 		// SIGTERM. Anything cut off stays in_flight in Postgres and is
 		// recovered by the reaper after its lease (ARCHITECTURE §6.5).

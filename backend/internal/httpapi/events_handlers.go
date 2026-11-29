@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/go-chi/chi/v5/middleware"
+
 	"github.com/jeevss131436/Hookrelay/backend/internal/ingest"
 )
 
@@ -31,6 +33,24 @@ const IdempotencyKeyHeader = "Idempotency-Key"
 //     identical earlier request; the original event is returned.
 func (a *API) handleCreateEvent(w http.ResponseWriter, r *http.Request) {
 	p := principalFrom(r.Context())
+
+	// Ingestion counters from the final status: 202 is only ever written
+	// after the ingest transaction committed.
+	ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+	w = ww
+	var created int64
+	defer func() {
+		switch st := ww.Status(); {
+		case st == http.StatusAccepted:
+			a.metrics.result("accepted", created)
+		case st == http.StatusOK:
+			a.metrics.result("replayed", 0)
+		case st >= 500 || st == 0:
+			a.metrics.result("error", 0)
+		default:
+			a.metrics.result("rejected", 0)
+		}
+	}()
 
 	var idemKey *string
 	if values, present := r.Header[IdempotencyKeyHeader]; present {
@@ -62,6 +82,7 @@ func (a *API) handleCreateEvent(w http.ResponseWriter, r *http.Request) {
 	}
 
 	status := http.StatusAccepted
+	created = res.DeliveriesCreated
 	if res.Replayed {
 		status = http.StatusOK
 		w.Header().Set("Idempotent-Replayed", "true")

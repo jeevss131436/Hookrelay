@@ -58,9 +58,12 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.WorkerConcurrency != 50 {
 		t.Errorf("WorkerConcurrency = %d, want 50", cfg.WorkerConcurrency)
 	}
-	if cfg.DispatchInterval != 500*time.Millisecond || cfg.DispatchBatchSize != 500 || cfg.DispatchLease != 5*time.Minute ||
+	if cfg.DispatchInterval != 200*time.Millisecond || cfg.DispatchBatchSize != 500 || cfg.DispatchLease != 5*time.Minute ||
 		cfg.ReaperInterval != 30*time.Second || cfg.ReaperBatchSize != 500 {
 		t.Errorf("unexpected dispatcher/reaper defaults: %+v", cfg)
+	}
+	if cfg.DispatchEnqueueConcurrency != 8 || cfg.WorkerPollInterval != 100*time.Millisecond || cfg.DBMaxConns != 0 || cfg.MetricsAddr != "" {
+		t.Errorf("unexpected tuning defaults: %+v", cfg)
 	}
 }
 
@@ -75,6 +78,10 @@ func TestLoadOverrides(t *testing.T) {
 	env["HOOKRELAY_DISPATCH_LEASE"] = "2m"
 	env["HOOKRELAY_REAPER_INTERVAL"] = "10s"
 	env["HOOKRELAY_REAPER_BATCH_SIZE"] = "50"
+	env["HOOKRELAY_DISPATCH_ENQUEUE_CONCURRENCY"] = "4"
+	env["HOOKRELAY_WORKER_POLL_INTERVAL"] = "250ms"
+	env["HOOKRELAY_DB_MAX_CONNS"] = "30"
+	env["HOOKRELAY_METRICS_ADDR"] = "127.0.0.1:9100"
 	cfg, err := load(env)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -83,6 +90,9 @@ func TestLoadOverrides(t *testing.T) {
 		cfg.WorkerConcurrency != 8 || cfg.DispatchInterval != 250*time.Millisecond || cfg.DispatchBatchSize != 100 ||
 		cfg.DispatchLease != 2*time.Minute || cfg.ReaperInterval != 10*time.Second || cfg.ReaperBatchSize != 50 {
 		t.Errorf("overrides not applied: %+v", cfg)
+	}
+	if cfg.DispatchEnqueueConcurrency != 4 || cfg.WorkerPollInterval != 250*time.Millisecond || cfg.DBMaxConns != 30 || cfg.MetricsAddr != "127.0.0.1:9100" {
+		t.Errorf("tuning overrides not applied: %+v", cfg)
 	}
 }
 
@@ -124,6 +134,10 @@ func TestLoadErrors(t *testing.T) {
 		{"zero dispatch batch", func(e map[string]string) { e["HOOKRELAY_DISPATCH_BATCH_SIZE"] = "0" }, "HOOKRELAY_DISPATCH_BATCH_SIZE"},
 		{"bad reaper interval", func(e map[string]string) { e["HOOKRELAY_REAPER_INTERVAL"] = "often" }, "HOOKRELAY_REAPER_INTERVAL"},
 		{"huge reaper batch", func(e map[string]string) { e["HOOKRELAY_REAPER_BATCH_SIZE"] = "20000" }, "HOOKRELAY_REAPER_BATCH_SIZE"},
+		{"zero enqueue concurrency", func(e map[string]string) { e["HOOKRELAY_DISPATCH_ENQUEUE_CONCURRENCY"] = "0" }, "HOOKRELAY_DISPATCH_ENQUEUE_CONCURRENCY"},
+		{"tiny poll interval", func(e map[string]string) { e["HOOKRELAY_WORKER_POLL_INTERVAL"] = "1ms" }, "HOOKRELAY_WORKER_POLL_INTERVAL (1ms) must be between 10ms and 10s"},
+		{"negative pool", func(e map[string]string) { e["HOOKRELAY_DB_MAX_CONNS"] = "-1" }, "HOOKRELAY_DB_MAX_CONNS"},
+		{"bad metrics addr", func(e map[string]string) { e["HOOKRELAY_METRICS_ADDR"] = "nope" }, "HOOKRELAY_METRICS_ADDR: must be host:port"},
 		{"non-numeric concurrency", func(e map[string]string) { e["HOOKRELAY_WORKER_CONCURRENCY"] = "many" }, "HOOKRELAY_WORKER_CONCURRENCY"},
 		{
 			"task timeout not above http timeout",

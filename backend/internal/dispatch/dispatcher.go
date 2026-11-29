@@ -16,12 +16,14 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/hibiken/asynq"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/jeevss131436/Hookrelay/backend/internal/delivery"
+	"github.com/jeevss131436/Hookrelay/backend/internal/metrics"
 	"github.com/jeevss131436/Hookrelay/backend/internal/store"
 	"github.com/jeevss131436/Hookrelay/backend/internal/store/sqlcgen"
 )
@@ -44,6 +46,35 @@ type DispatcherOptions struct {
 	MaxBackoff time.Duration
 	// Queue is the Asynq queue; empty means "default". Tests use their own.
 	Queue string
+	// EnqueueConcurrency is how many Redis enqueues of one batch run at once
+	// (HOOKRELAY_DISPATCH_ENQUEUE_CONCURRENCY). Each enqueue is a network
+	// round trip, so a sequential 500-row batch takes 500 round trips; zero
+	// means 8.
+	EnqueueConcurrency int
+	// Metrics, if set, records batches and tasks (optional).
+	Metrics *DispatchMetrics
+}
+
+// DispatchMetrics instruments the dispatcher. A nil value records nothing.
+type DispatchMetrics struct {
+	batches    *metrics.CounterVec
+	dispatched *metrics.CounterVec
+	released   *metrics.CounterVec
+	errors     *metrics.CounterVec
+	batch      *metrics.Histogram
+}
+
+// NewDispatchMetrics registers the dispatcher metrics on reg.
+func NewDispatchMetrics(reg *metrics.Registry) *DispatchMetrics {
+	return &DispatchMetrics{
+		batches:    reg.NewCounterVec("hookrelay_dispatcher_batches_total", "Dispatch batches that moved at least one delivery."),
+		dispatched: reg.NewCounterVec("hookrelay_dispatcher_dispatched_total", "Delivery tasks enqueued to Redis."),
+		released: reg.NewCounterVec("hookrelay_dispatcher_released_total",
+			"Deliveries given back to 'scheduled' because their enqueue failed."),
+		errors: reg.NewCounterVec("hookrelay_dispatcher_errors_total", "Dispatch failures, by stage (claim, enqueue).", "stage"),
+		batch: reg.NewHistogram("hookrelay_dispatcher_batch_seconds",
+			"Duration of a non-empty dispatch batch (claim in Postgres + enqueue to Redis).", metrics.DurationBuckets),
+	}
 }
 
 // batchTimeout bounds one batch. The batch runs on a context detached from
@@ -75,6 +106,9 @@ func NewDispatcher(st *store.Store, q Enqueuer, o DispatcherOptions, log *slog.L
 	}
 	if o.MaxBackoff <= 0 {
 		o.MaxBackoff = 30 * time.Second
+	}
+	if o.EnqueueConcurrency <= 0 {
+		o.EnqueueConcurrency = 8
 	}
 	return &Dispatcher{store: st, queue: q, opts: o, log: log}
 }
@@ -126,11 +160,25 @@ func (d *Dispatcher) RunOnce(ctx context.Context) (int, error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), batchTimeout)
 	defer cancel()
 
+	start := time.Now()
 	rows, err := d.claimBatch(ctx)
 	if err != nil {
+		if m := d.opts.Metrics; m != nil {
+			m.errors.Inc("claim")
+		}
 		return 0, err
 	}
-	return d.enqueueBatch(ctx, rows)
+	n, err := d.enqueueBatch(ctx, rows)
+	if m := d.opts.Metrics; m != nil && len(rows) > 0 {
+		m.batches.Inc()
+		m.dispatched.Add(uint64(n)) //nolint:gosec // n >= 0
+		m.batch.ObserveDuration(time.Since(start))
+		if err != nil {
+			m.errors.Inc("enqueue")
+			m.released.Add(uint64(len(rows) - n)) //nolint:gosec // n <= len(rows)
+		}
+	}
+	return n, err
 }
 
 // claimBatch is step 1: due rows -> 'queued' (one statement, own transaction).
@@ -142,31 +190,72 @@ func (d *Dispatcher) claimBatch(ctx context.Context) ([]sqlcgen.ClaimDueDeliveri
 	return rows, nil
 }
 
-// enqueueBatch is step 2: one Asynq task per row, outside any transaction.
+// enqueueBatch is step 2: one Asynq task per row, outside any transaction,
+// up to EnqueueConcurrency at a time. On the first error (Redis most likely
+// down) it stops starting new enqueues, waits for the ones in flight, and
+// gives back every row whose enqueue did not succeed. Tasks that did reach
+// Redis keep their rows 'queued'. A row released although its task was
+// actually enqueued (lost reply) is harmless: the next dispatch gets a new
+// queued_at, so that task's claim matches nothing.
 func (d *Dispatcher) enqueueBatch(ctx context.Context, rows []sqlcgen.ClaimDueDeliveriesForDispatchRow) (int, error) {
+	if len(rows) == 0 {
+		return 0, nil
+	}
 	var opts []asynq.Option
 	if d.opts.Queue != "" {
 		opts = append(opts, asynq.Queue(d.opts.Queue))
 	}
-	for i, r := range rows {
-		p := delivery.Payload{ProjectID: r.ProjectID, DeliveryID: r.ID, AttemptCount: r.AttemptCount, QueuedAt: r.QueuedAt}
-		task, err := delivery.NewTask(p, d.opts.TaskTimeout)
-		if err == nil {
-			_, err = d.queue.EnqueueContext(ctx, task, opts...)
+
+	ectx, stop := context.WithCancel(ctx)
+	defer stop()
+	var (
+		ok       = make([]bool, len(rows))
+		mu       sync.Mutex
+		firstErr error
+		wg       sync.WaitGroup
+		slots    = make(chan struct{}, d.opts.EnqueueConcurrency)
+	)
+	for i := range rows {
+		slots <- struct{}{}
+		if ectx.Err() != nil { // an earlier enqueue failed: start no more
+			<-slots
+			break
 		}
-		if err == nil || errors.Is(err, asynq.ErrTaskIDConflict) {
-			// Conflict: this exact dispatch is already in Redis.
-			continue
-		}
-		// Redis is most likely down: stop and give back this row and the
-		// rest of the batch rather than hammering it.
-		d.release(ctx, rows[i:])
-		return i, fmt.Errorf("enqueue delivery task: %w", err)
+		wg.Go(func() {
+			defer func() { <-slots }()
+			r := rows[i]
+			p := delivery.Payload{ProjectID: r.ProjectID, DeliveryID: r.ID, AttemptCount: r.AttemptCount, QueuedAt: r.QueuedAt}
+			task, err := delivery.NewTask(p, d.opts.TaskTimeout)
+			if err == nil {
+				_, err = d.queue.EnqueueContext(ectx, task, opts...)
+			}
+			if err == nil || errors.Is(err, asynq.ErrTaskIDConflict) {
+				// Conflict: this exact dispatch is already in Redis.
+				ok[i] = true
+				return
+			}
+			mu.Lock()
+			if firstErr == nil {
+				firstErr = err
+				stop()
+			}
+			mu.Unlock()
+		})
 	}
-	if len(rows) > 0 {
+	wg.Wait()
+
+	if firstErr == nil {
 		d.log.Debug("dispatched deliveries", slog.Int("count", len(rows)))
+		return len(rows), nil
 	}
-	return len(rows), nil
+	var rest []sqlcgen.ClaimDueDeliveriesForDispatchRow
+	for i, r := range rows {
+		if !ok[i] {
+			rest = append(rest, r)
+		}
+	}
+	d.release(ctx, rest)
+	return len(rows) - len(rest), fmt.Errorf("enqueue delivery task: %w", firstErr)
 }
 
 func (d *Dispatcher) release(ctx context.Context, rows []sqlcgen.ClaimDueDeliveriesForDispatchRow) {
