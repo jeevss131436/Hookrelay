@@ -53,7 +53,7 @@ Not built yet: k6 benchmarks (Phase 7) and deployment (Phase 8).
 ## Tech stack
 
 Go · Chi · pgx/v5 · sqlc · goose · Asynq + Redis · PostgreSQL 18 (Neon) ·
-Next.js 16 + TypeScript + Tailwind CSS v4 + shadcn/ui + Geist + Recharts · Docker · GitHub Actions · k6 (planned)
+Next.js 16 + TypeScript + Tailwind CSS v4 + shadcn/ui + Geist + GSAP · Docker · GitHub Actions · k6 (planned)
 
 ## Getting started
 

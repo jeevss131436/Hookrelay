@@ -108,7 +108,7 @@ Read `ARCHITECTURE.md` first. The design decisions D1–D8 referenced below are 
 
 ## Phase 6 — Dashboard (~5–7 days)
 
-- [x] Next.js App Router, TypeScript, Tailwind and shadcn/ui in `web/` (Next 16, Tailwind v4, shadcn base-nova on Base UI, Geist, Recharts). Design system in `docs/UI.md`.
+- [x] Next.js App Router, TypeScript, Tailwind and shadcn/ui in `web/` (Next 16, Tailwind v4, shadcn base-nova on Base UI, Geist; glass UI adapted from the 21st.dev Glassy Dashboard component, GSAP). Design system in `docs/UI.md`.
 - [x] Typed API client used **only server-side** (`server-only`). `HOOKRELAY_API_URL` and `HOOKRELAY_API_KEY` come from server env (`web/.env.local`).
 - [x] Access gate for the single operator: a password sign-in with a signed, HttpOnly session cookie (`__Host-`, Secure, SameSite=Lax), checked by `proxy.ts` and again in every layout/page/action. (Chosen over HTTP basic auth: real sign-out, no credentials re-sent on every request, rate-limited sign-in.) A hosted auth provider comes post-MVP.
 - [x] Pages: Overview (stats, charts, recent deliveries and failures), Endpoints (list, create, edit, enable/disable, delete, reveal secret, recent deliveries), Events (list with filters, detail with exact payload and per-endpoint status), Deliveries (list with filters, detail with attempt timeline and retry button), Settings (connection, session).
