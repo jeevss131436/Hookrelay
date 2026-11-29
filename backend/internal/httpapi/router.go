@@ -11,9 +11,13 @@ import (
 )
 
 // NewRouter wires middleware and routes. checks are the dependencies probed
-// by /readyz. v1, if non-nil, is mounted at /v1 (see API.Routes).
-func NewRouter(log *slog.Logger, checks []Check, v1 http.Handler) http.Handler {
+// by /readyz. v1, if non-nil, is mounted at /v1 (see API.Routes). extra
+// middleware (e.g. HTTPMetrics.Middleware) runs outermost.
+func NewRouter(log *slog.Logger, checks []Check, v1 http.Handler, extra ...func(http.Handler) http.Handler) http.Handler {
 	r := chi.NewRouter()
+	for _, mw := range extra {
+		r.Use(mw)
+	}
 
 	// RequestID runs first so every later log line and error carries the ID;
 	// Recoverer runs inside Logger so a recovered panic is logged as a 500.

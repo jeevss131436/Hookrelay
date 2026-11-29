@@ -21,7 +21,11 @@ type API struct {
 	endpoints *endpoints.Service
 	ingest    *ingest.Service
 	history   *history.Service
+	metrics   *IngestMetrics
 }
+
+// SetIngestMetrics enables ingestion counters (optional).
+func (a *API) SetIngestMetrics(m *IngestMetrics) { a.metrics = m }
 
 // NewAPI builds the /v1 API. It has no Redis dependency: ingestion writes only
 // to PostgreSQL (transactional outbox), and a manual retry only makes the
