@@ -1,0 +1,162 @@
+/*
+ * HookRelay dashboard theme: Midnight Indigo.
+ * The design system (tokens, type scale, status colours, component rules) is
+ * documented in docs/UI.md. Change a token here and there together.
+ */
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+/* The dashboard is dark-only: <html> always carries .dark. */
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  /* Typography: Geist Sans for UI, Geist Mono for IDs, timestamps, code. */
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
+  --font-heading: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+
+  /* shadcn/ui semantic colours (mapped to the Midnight Indigo tokens below). */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  /* HookRelay brand tokens, usable as Tailwind colours (bg-surface, ...). */
+  --color-surface: var(--hr-surface);
+  --color-elevated: var(--hr-elevated);
+  --color-brand: var(--hr-accent);
+  --color-brand-hover: var(--hr-accent-hover);
+  --color-brand-text: var(--hr-accent-text);
+
+  /* Delivery status colours (text-status-dead, bg-status-dead/10, ...). */
+  --color-status-succeeded: var(--hr-status-succeeded);
+  --color-status-waiting: var(--hr-status-waiting);
+  --color-status-active: var(--hr-status-active);
+  --color-status-dead: var(--hr-status-dead);
+  --color-status-cancelled: var(--hr-status-cancelled);
+
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/* Midnight Indigo. :root and .dark are identical: there is no light theme. */
+:root,
+.dark {
+  color-scheme: dark;
+
+  /* Brand tokens (docs/UI.md §2). */
+  --hr-bg: #0f172a;
+  --hr-surface: #1e293b;
+  --hr-elevated: #263449;
+  --hr-accent: #6366f1;
+  --hr-accent-hover: #4f46e5;
+  /* #6366F1 is only 4.0:1 as text on the background; indigo TEXT uses this. */
+  --hr-accent-text: #a5b4fc;
+  --hr-text: #f8fafc;
+  --hr-text-muted: #94a3b8;
+  --hr-border: #334155;
+
+  /* Status colours: each is >= 4.5:1 on bg, surface and elevated. */
+  --hr-status-succeeded: #34d399; /* emerald-400 */
+  --hr-status-waiting: #fbbf24; /* amber-400: pending, scheduled */
+  --hr-status-active: #60a5fa; /* blue-400: queued, in_flight */
+  --hr-status-dead: #f87171; /* red-400: dead, failed attempts */
+  --hr-status-cancelled: #94a3b8; /* slate-400 */
+
+  /* shadcn/ui variables. */
+  --background: var(--hr-bg);
+  --foreground: var(--hr-text);
+  --card: var(--hr-surface);
+  --card-foreground: var(--hr-text);
+  --popover: var(--hr-elevated);
+  --popover-foreground: var(--hr-text);
+  --primary: var(--hr-accent);
+  --primary-foreground: #ffffff;
+  --secondary: var(--hr-elevated);
+  --secondary-foreground: var(--hr-text);
+  --muted: var(--hr-elevated);
+  --muted-foreground: var(--hr-text-muted);
+  --accent: var(--hr-elevated);
+  --accent-foreground: var(--hr-text);
+  --destructive: var(--hr-status-dead);
+  --border: var(--hr-border);
+  --input: var(--hr-border);
+  --ring: var(--hr-accent);
+  --chart-1: var(--hr-accent);
+  --chart-2: var(--hr-status-succeeded);
+  --chart-3: var(--hr-status-dead);
+  --chart-4: var(--hr-status-waiting);
+  --chart-5: var(--hr-status-active);
+  --radius: 0.5rem;
+  --sidebar: var(--hr-bg);
+  --sidebar-foreground: var(--hr-text-muted);
+  --sidebar-primary: var(--hr-accent);
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: var(--hr-surface);
+  --sidebar-accent-foreground: var(--hr-text);
+  --sidebar-border: var(--hr-border);
+  --sidebar-ring: var(--hr-accent);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: "ss01", "cv11";
+  }
+  /* Numbers in tables and stats line up. */
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--hr-accent) 45%, transparent);
+  }
+}
+
+/* Respect users who ask for less motion (docs/UI.md §7). */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

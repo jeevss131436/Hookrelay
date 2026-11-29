@@ -5,13 +5,15 @@ PostgreSQL, a Go worker delivers them to registered endpoints with signed HTTP r
 exponential-backoff retries and a full attempt history, and a Next.js dashboard shows
 what happened.
 
-**Status:** Phases 0–5 are complete: scaffolding; schema and data access; the API (API-key auth, endpoint CRUD, event ingestion); the delivery core (Asynq worker, Standard Webhooks signing, SSRF-guarded sender, claim/record fencing, retry scheduling in Postgres); the dispatcher and reaper with end-to-end reliability tests; and the read APIs (events, deliveries, attempts), manual retry of dead deliveries, and `GET /v1/stats`. Integration tests pass on a Neon test branch with local Redis. Next is Phase 6 (dashboard). Follow `docs/IMPLEMENTATION_PLAN.md` phase by phase.
+**Status:** Phases 0–6 are complete: scaffolding; schema and data access; the API (API-key auth, endpoint CRUD, event ingestion); the delivery core (Asynq worker, Standard Webhooks signing, SSRF-guarded sender, claim/record fencing, retry scheduling in Postgres); the dispatcher and reaper with end-to-end reliability tests; the read APIs (events, deliveries, attempts), manual retry of dead deliveries, and `GET /v1/stats`; and the Next.js operator dashboard in `web/`. Integration tests pass on a Neon test branch with local Redis. Next is Phase 7 (load tests and hardening). Follow `docs/IMPLEMENTATION_PLAN.md` phase by phase.
 
 ## Docs (read before making design changes)
 - `docs/PRODUCT_SPEC.md`: what we're building and what is out of scope for the MVP.
 - `docs/ARCHITECTURE.md`: decisions D1–D8, data flow, schema, API, pitfalls.
 - `docs/IMPLEMENTATION_PLAN.md`: phased MVP plan with checklists.
 - `docs/API.md`: REST API reference for implemented routes. Update it whenever a route changes.
+- `docs/UI.md`: dashboard design system (Midnight Indigo tokens, Geist, status colours, logo rules, components). Read before UI changes.
+- `web/README.md`: dashboard setup, configuration and security model.
 
 If an implementation needs to deviate from the architecture, update `ARCHITECTURE.md` in
 the same change and explain why.
@@ -60,7 +62,10 @@ backend/internal/backoff/                      # exponential backoff, full jitte
 backend/internal/mockreceiver/                 # receiver handler used by cmd/mockreceiver and tests
 backend/internal/validation/                   # field-level validation errors -> 422
 backend/internal/testutil/pgtest/              # per-test throwaway PostgreSQL databases
-web/                                           # reserved for Next.js (Phase 6), not initialized
+web/                                           # Next.js 16 dashboard (App Router, TS, Tailwind v4, shadcn/ui base-nova, Vitest); see web/README.md
+web/src/proxy.ts                               # optimistic auth redirect; web/src/lib/auth/dal.ts is the real check
+web/src/lib/api/client.ts                      # server-only HookRelay API client (the only place the API key is used)
+logo/                                          # brand assets (source of truth), copied unmodified to web/public/brand
 neon.ts, package.json, .neon                   # Neon project config (`neon deploy`); package.json exists only for neon.ts; .neon (git-ignored) links org/project/branch
 ```
 Database in prod: Neon project `soft-silence-60663214`, branch `production` (PostgreSQL 18). Pooled `DATABASE_URL` for app
@@ -88,6 +93,10 @@ make fmt / fmt-check / vet / lint
 make tools             # install pinned golangci-lint v2.15.0 + sqlc v1.31.1
 make ci                # fmt-check + vet + lint + sqlc-check + test, same as CI
 make build             # bin/hookrelay
+make web-install       # dashboard deps (npm ci); config in web/.env.local (copy web/.env.example)
+make web-dev           # dashboard on http://localhost:3000 (needs the API running)
+make web-ci            # dashboard: typecheck + lint + vitest + production build (CI job "Dashboard")
+make ci-all            # ci + web-ci
 ```
 CLI directly: `hookrelay migrate up|down|status|version`, `hookrelay admin create-project --name N [--key-name K]`,
 `hookrelay admin create-key --project ID [--name K]`,
@@ -114,5 +123,11 @@ startup error, and all problems are reported together. When adding a variable, a
 - HTTP errors use the envelope `{"error":{"code","message"}}` (see `writeError` in `internal/httpapi`).
 - Integration tests read `TEST_DATABASE_URL` / `TEST_REDIS_URL` and must `t.Skip` when they are unset. Locally they run against a Neon **test branch** (`integration-tests`, its direct URL in `.env` as `TEST_DATABASE_URL`), never `production`. CLI tests must set both `DATABASE_URL` and `DATABASE_URL_UNPOOLED`, or `migrate` would follow the developer's real URL. For Postgres, use `pgtest.NewMigrated(t)` / `pgtest.NewEmpty(t)` (fresh database per test, dropped on cleanup).
 - Tests for anything that touches state transitions are integration tests against real Postgres and Redis, not mocks.
-- The dashboard must never expose the API key to the browser. Use Server Components or Route Handlers only.
+- Dashboard (`web/`):
+  - The API key and every other secret are server-only. `lib/api/client.ts` imports `server-only`; never add `NEXT_PUBLIC_` config. Dashboard env lives in `web/.env.local`, never the root `.env` (the Go config rejects unknown `HOOKRELAY_*` vars).
+  - Data is read in Server Components; mutations are server actions wrapped in `runAction` (session check, API errors as data). Every action and data-reading page calls `requireSession()`; the proxy is only an optimistic redirect. Only actions may be exported from a `"use server"` file.
+  - Actions don't call `refresh()` from `next/cache` (in production it navigated the router to a cached `/login`); the calling component calls `router.refresh()`. `/login` must never redirect.
+  - Props from Server to Client Components must be serializable (no `RegExp`, classes, functions). Run the production build against a real API to catch what unit tests can't.
+  - Untrusted content (payloads, response bodies) is rendered as text only; never `dangerouslySetInnerHTML`. Signing secrets live only in dialog state.
+  - Styling follows `docs/UI.md`: tokens in `globals.css`, status colours only via `lib/status.ts`, no new component libraries. The logo files are never edited.
 - Keep the MVP small. Check `PRODUCT_SPEC.md §6` before adding features.

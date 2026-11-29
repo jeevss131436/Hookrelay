@@ -108,11 +108,22 @@ Read `ARCHITECTURE.md` first. The design decisions D1–D8 referenced below are 
 
 ## Phase 6 — Dashboard (~5–7 days)
 
-- [ ] Next.js App Router, TypeScript, Tailwind and shadcn/ui in `web/`.
-- [ ] Typed API client used **only server-side**. `HOOKRELAY_API_URL` and `HOOKRELAY_API_KEY` come from server env.
-- [ ] Simple access gate for the single operator, e.g. HTTP basic auth in Next.js middleware via env credentials. A hosted auth provider (e.g. Neon Auth) comes post-MVP.
-- [ ] Pages: Overview (stats), Endpoints (list, create, edit, reveal secret, send test), Events (list, detail), Deliveries (list with filters, detail with attempt timeline, retry button).
-- [ ] Use polling or `router.refresh()` for freshness. No websockets in the MVP.
+- [x] Next.js App Router, TypeScript, Tailwind and shadcn/ui in `web/` (Next 16, Tailwind v4, shadcn base-nova on Base UI, Geist, Recharts). Design system in `docs/UI.md`.
+- [x] Typed API client used **only server-side** (`server-only`). `HOOKRELAY_API_URL` and `HOOKRELAY_API_KEY` come from server env (`web/.env.local`).
+- [x] Access gate for the single operator: a password sign-in with a signed, HttpOnly session cookie (`__Host-`, Secure, SameSite=Lax), checked by `proxy.ts` and again in every layout/page/action. (Chosen over HTTP basic auth: real sign-out, no credentials re-sent on every request, rate-limited sign-in.) A hosted auth provider comes post-MVP.
+- [x] Pages: Overview (stats, charts, recent deliveries and failures), Endpoints (list, create, edit, enable/disable, delete, reveal secret, recent deliveries), Events (list with filters, detail with exact payload and per-endpoint status), Deliveries (list with filters, detail with attempt timeline and retry button), Settings (connection, session).
+- [x] Polling with `router.refresh()` (5–15 s, no overlap, paused in hidden tabs). No websockets.
+- [ ] Endpoint "send test" button: deferred with `POST /v1/endpoints/{id}/test` (Phase 5 note).
+- [ ] Hourly volume chart: needs time buckets in `GET /v1/stats` (deferred from Phase 5); the Overview shows only what the API returns today.
+
+**Done when:** an operator can sign in, see what was delivered and what failed, inspect a payload and every attempt, retry a dead delivery and manage endpoints, without the API key or signing secrets ever reaching the browser unasked.
+
+> Status: complete. 131 Vitest tests (auth gate and cookies, API client and error mapping, endpoint CRUD actions and
+> secret handling, event/delivery pages with filters and pagination, manual retry incl. 409s, XSS-safe payload
+> rendering), plus a CI job (typecheck, ESLint, tests, production build). The production build was run against the
+> real API, worker and mockreceiver on a throwaway local database and walked page by page with headless Edge; that run
+> found and fixed three issues unit tests could not (a non-serializable prop, a router navigation caused by `refresh()`
+> in server actions, and the proxy intercepting dev HMR).
 
 ## Phase 7 — Performance and hardening (~3–4 days)
 

@@ -633,12 +633,15 @@ func TestStaleWorkerCannotOverwriteReaperRecovery(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	arrived, release := make(chan struct{}), make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		close(arrived)
 		<-release
 		w.WriteHeader(200) // a late success
 	}))
 	t.Cleanup(srv.Close)
+	t.Cleanup(unblock) // runs before srv.Close: a failing test must not hang on the blocked handler
 	e.endpoint(srv.URL)
 	ids := e.ingestN(1)
 	q := newFakeQueue()
@@ -665,7 +668,7 @@ func TestStaleWorkerCannotOverwriteReaperRecovery(t *testing.T) {
 	if res, err := e.reaper(ReaperOptions{}).RunOnce(e.ctx); err != nil || res.Scheduled != 1 {
 		t.Fatalf("reaper = %+v, %v", res, err)
 	}
-	close(release)
+	unblock()
 	<-done
 
 	if out != delivery.OutcomeFencedOut {
