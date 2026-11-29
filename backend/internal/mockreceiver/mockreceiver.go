@@ -7,10 +7,14 @@
 //	?latency_ms=2000  wait this long before responding
 //	?fail_rate=0.3    respond 500 with this probability
 //
+// GET /_stats returns counters as JSON (requests, unique webhook-ids,
+// duplicates, responses by status) for load tests; POST /_reset clears them.
+//
 // It is a test tool: never expose it to the internet.
 package mockreceiver
 
 import (
+	"encoding/json"
 	"io"
 	"log/slog"
 	"math/rand/v2"
@@ -43,22 +47,78 @@ type Request struct {
 type Receiver struct {
 	secret string
 	log    *slog.Logger
+	// keepRequests stores every Request (headers and body) for tests. Load
+	// tests turn it off so memory stays flat; counters are always kept.
+	keepRequests bool
 
 	mu       sync.Mutex
 	requests []Request
 	seen     map[string]int
+	byStatus map[int]int
+	total    int
+}
+
+// Options configure a Receiver.
+type Options struct {
+	// DiscardRequests stops storing request bodies and headers (counters
+	// and duplicate detection still work). For long load tests.
+	DiscardRequests bool
 }
 
 // New returns a Receiver. With an empty secret, signatures are not checked.
 func New(secret string, log *slog.Logger) *Receiver {
+	return NewWithOptions(secret, log, Options{})
+}
+
+// NewWithOptions returns a Receiver configured by opts.
+func NewWithOptions(secret string, log *slog.Logger, opts Options) *Receiver {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &Receiver{secret: secret, log: log, seen: map[string]int{}}
+	return &Receiver{secret: secret, log: log, keepRequests: !opts.DiscardRequests, seen: map[string]int{}, byStatus: map[int]int{}}
 }
 
-// ServeHTTP handles one webhook.
+// Stats are the receiver's counters.
+type Stats struct {
+	Requests   int            `json:"requests"`
+	Unique     int            `json:"unique_webhook_ids"`
+	Duplicates int            `json:"duplicates"`
+	ByStatus   map[string]int `json:"by_status"`
+}
+
+// Stats returns the current counters.
+func (rc *Receiver) Stats() Stats {
+	rc.mu.Lock()
+	defer rc.mu.Unlock()
+	st := Stats{Requests: rc.total, Unique: len(rc.seen), ByStatus: map[string]int{}}
+	for _, c := range rc.seen {
+		st.Duplicates += c - 1
+	}
+	for code, n := range rc.byStatus {
+		st.ByStatus[strconv.Itoa(code)] = n
+	}
+	return st
+}
+
+// Reset clears every counter and stored request.
+func (rc *Receiver) Reset() {
+	rc.mu.Lock()
+	defer rc.mu.Unlock()
+	rc.requests, rc.seen, rc.byStatus, rc.total = nil, map[string]int{}, map[int]int{}, 0
+}
+
+// ServeHTTP handles one webhook, or the /_stats and /_reset control routes.
 func (rc *Receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	switch {
+	case r.URL.Path == "/_stats" && r.Method == http.MethodGet:
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(rc.Stats())
+		return
+	case r.URL.Path == "/_reset" && r.Method == http.MethodPost:
+		rc.Reset()
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -83,7 +143,11 @@ func (rc *Receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rc.mu.Lock()
 	rc.seen[req.WebhookID]++
 	dup := rc.seen[req.WebhookID]
-	rc.requests = append(rc.requests, req)
+	rc.byStatus[status]++
+	rc.total++
+	if rc.keepRequests {
+		rc.requests = append(rc.requests, req)
+	}
 	rc.mu.Unlock()
 
 	attrs := []any{
@@ -98,7 +162,7 @@ func (rc *Receiver) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if dup > 1 {
 		rc.log.Warn("duplicate webhook received", attrs...)
 	} else {
-		rc.log.Info("webhook received", attrs...)
+		rc.log.Debug("webhook received", attrs...)
 	}
 
 	if lat, ok := intParam(r, "latency_ms"); ok && lat > 0 {

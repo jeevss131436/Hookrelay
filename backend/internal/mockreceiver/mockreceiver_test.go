@@ -2,8 +2,10 @@ package mockreceiver
 
 import (
 	"bytes"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -63,5 +65,35 @@ func TestReceiverFailureKnobs(t *testing.T) {
 	}
 	if time.Since(start) < 50*time.Millisecond {
 		t.Fatal("latency_ms not applied")
+	}
+}
+
+func TestStatsEndpoint(t *testing.T) {
+	rc := NewWithOptions("", nil, Options{DiscardRequests: true})
+	post := func(id, query string) {
+		req := httptest.NewRequest(http.MethodPost, "/hook"+query, strings.NewReader(`{}`))
+		req.Header.Set("webhook-id", id)
+		rc.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	post("a", "")
+	post("a", "")
+	post("b", "?status=503")
+
+	rec := httptest.NewRecorder()
+	rc.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/_stats", nil))
+	var st Stats
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.Requests != 3 || st.Unique != 2 || st.Duplicates != 1 || st.ByStatus["200"] != 2 || st.ByStatus["503"] != 1 {
+		t.Fatalf("stats = %+v", st)
+	}
+	if len(rc.Requests()) != 0 {
+		t.Fatal("DiscardRequests must not keep request bodies")
+	}
+
+	rc.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/_reset", nil))
+	if s := rc.Stats(); s.Requests != 0 || s.Unique != 0 {
+		t.Fatalf("after reset: %+v", s)
 	}
 }
