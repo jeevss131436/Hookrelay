@@ -7,7 +7,7 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
-/* The dashboard is dark-only: <html> always carries .dark. */
+/* <html> carries .dark in the dark theme (the default) and data-theme="light" otherwise. */
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
@@ -72,7 +72,7 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-/* Midnight Indigo. :root and .dark are identical: there is no light theme. */
+/* Midnight Indigo, dark (the default). The light variant follows below. */
 :root,
 .dark {
   color-scheme: dark;
@@ -129,6 +129,28 @@
   --sidebar-accent-foreground: var(--hr-text);
   --sidebar-border: var(--hr-border);
   --sidebar-ring: var(--hr-accent);
+}
+
+/*
+ * Light theme (toggle in the top bar; stored in the hr_theme cookie so the
+ * server renders the right theme). Only the brand tokens change: the shadcn
+ * variables above reference them on the same <html> element. Each colour is
+ * >= 4.5:1 on the light glass surfaces (docs/UI.md §2).
+ */
+html[data-theme="light"] {
+  color-scheme: light;
+  --hr-bg: #e8edf5;
+  --hr-surface: #ffffff;
+  --hr-elevated: #f1f5f9;
+  --hr-accent-text: #4338ca;
+  --hr-text: #0f172a;
+  --hr-text-muted: #475569;
+  --hr-border: #cbd5e1;
+  --hr-status-succeeded: #047857;
+  --hr-status-waiting: #92400e;
+  --hr-status-active: #1d4ed8;
+  --hr-status-dead: #b91c1c;
+  --hr-status-cancelled: #475569;
 }
 
 @layer base {
