@@ -145,7 +145,7 @@ func TestStaleWorkerCannotOverwriteManualRetry(t *testing.T) {
 	oldTask := fq.payloadFor(id)[0]
 
 	// Attempt 1 hangs with a 1 ms lease.
-	hung := delivery.NewHandler(e.st, e.cipher, delivery.NewSender(delivery.SenderOptions{AllowPrivate: true}),
+	hung := delivery.NewHandler(e.st, e.cipher, delivery.NewSender(delivery.SenderOptions{AllowPrivate: true, AllowHTTP: true}),
 		delivery.HandlerOptions{Lease: time.Millisecond, Backoff: testPolicy}, discardLogger())
 	var hungOut delivery.Outcome
 	done := make(chan struct{})
