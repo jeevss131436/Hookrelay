@@ -52,7 +52,10 @@ WHERE project_id = @project_id
   AND status = 'queued'
   AND attempt_count = @expected_attempt_count
   AND queued_at = @queued_at::timestamptz
-RETURNING attempt_count, max_attempts, event_id, endpoint_id;
+RETURNING attempt_count, max_attempts, event_id, endpoint_id,
+  -- Time from dispatch to claim on the database clock (Redis wait + pickup),
+  -- for the queue-wait metric. Skew-free: both ends are now() in Postgres.
+  (extract(epoch FROM now() - queued_at) * 1000)::bigint AS queue_wait_ms;
 
 -- What to send and where: the exact stored payload bytes (D5) and the
 -- endpoint's URL and encrypted signing secret.
@@ -217,3 +220,17 @@ WHERE d.project_id = @project_id
   AND d.attempt_count = @attempt_count
   AND d.locked_until < now()
 ON CONFLICT ON CONSTRAINT delivery_attempts_delivery_attempt_key DO NOTHING;
+
+-- Backlog gauges for the worker's metrics endpoint (system-wide counts only,
+-- like the maintenance queries above; no tenant data is returned).
+-- Due deliveries the dispatcher has not moved yet (deliveries_due_idx).
+-- name: CountDueDeliveries :one
+SELECT count(*) FROM deliveries
+WHERE status IN ('pending', 'scheduled')
+  AND next_attempt_at <= now();
+
+-- Deliveries handed to Redis or a worker (deliveries_stuck_idx).
+-- name: CountDispatchedDeliveries :many
+SELECT status::text AS status, count(*) AS n FROM deliveries
+WHERE status IN ('queued', 'in_flight')
+GROUP BY status;

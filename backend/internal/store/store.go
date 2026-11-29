@@ -8,6 +8,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -25,13 +26,39 @@ import (
 // SET) must use the direct DATABASE_URL_UNPOOLED. If a pooler ever rejects
 // prepared statements, append default_query_exec_mode=exec to the URL.
 func NewPool(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
+	return NewPoolWithOptions(ctx, databaseURL, PoolOptions{})
+}
+
+// PoolOptions size a pool. Precedence for the connection cap: MaxConns, then
+// pool_max_conns in the URL, then DefaultMaxConns, then pgx's default
+// (max(4, NumCPU)).
+type PoolOptions struct {
+	MaxConns        int    // HOOKRELAY_DB_MAX_CONNS (0 = not set)
+	DefaultMaxConns int    // the role's default (0 = pgx default)
+	ApplicationName string // shows in pg_stat_activity, e.g. "hookrelay-worker"
+}
+
+// NewPoolWithOptions creates a pool sized by opts (see NewPool).
+func NewPoolWithOptions(ctx context.Context, databaseURL string, opts PoolOptions) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {
 		// pgx parse errors can echo the connection string; don't wrap them.
 		return nil, fmt.Errorf("parse database url: invalid connection settings")
 	}
 	if _, ok := cfg.ConnConfig.RuntimeParams["application_name"]; !ok {
-		cfg.ConnConfig.RuntimeParams["application_name"] = "hookrelay"
+		name := opts.ApplicationName
+		if name == "" {
+			name = "hookrelay"
+		}
+		cfg.ConnConfig.RuntimeParams["application_name"] = name
+	}
+	switch {
+	case opts.MaxConns > 0:
+		cfg.MaxConns = int32(opts.MaxConns) //nolint:gosec // validated 1..1000
+	case strings.Contains(databaseURL, "pool_max_conns="):
+		// keep the URL's explicit setting
+	case opts.DefaultMaxConns > 0:
+		cfg.MaxConns = int32(opts.DefaultMaxConns) //nolint:gosec // small constant
 	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
