@@ -41,7 +41,7 @@ export default async function EventsPage({ searchParams }: PageProps<"/events">)
         <ClearFilters keys={FILTER_KEYS} />
       </div>
 
-      <Card className="py-0">
+      <Card className="p-2">
         {!page.ok ? (
           <ErrorState error={page.error} />
         ) : page.data.data.length === 0 ? (

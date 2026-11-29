@@ -35,7 +35,7 @@ export default async function EndpointsPage({ searchParams }: PageProps<"/endpoi
           </>
         }
       />
-      <Card className="py-0">
+      <Card className="p-2">
         {!page.ok ? (
           <ErrorState error={page.error} />
         ) : page.data.data.length === 0 && !cursor ? (
