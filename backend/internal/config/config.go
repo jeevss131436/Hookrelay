@@ -81,27 +81,50 @@ type Config struct {
 	// queued and expired in-flight deliveries (each).
 	ReaperInterval  time.Duration
 	ReaperBatchSize int
+
+	// DispatchEnqueueConcurrency is how many Redis enqueues of one dispatch
+	// batch run at once (each is a network round trip).
+	DispatchEnqueueConcurrency int
+	// WorkerPollInterval is how often an idle worker checks Redis for new
+	// tasks (Asynq TaskCheckInterval). It bounds the pickup delay when the
+	// queue was empty. Asynq's own default is 1s; 100ms halved end-to-end
+	// latency in the Phase 7 benchmarks for ~10 cheap Redis polls/s when idle.
+	WorkerPollInterval time.Duration
+
+	// DBMaxConns caps this process's PostgreSQL pool. Zero means the role
+	// default (see store.PoolSize). Size the database's max_connections for
+	// the sum over all processes (docs/BENCHMARKS.md, "Connection pools").
+	DBMaxConns int
+
+	// MetricsAddr, if set, serves Prometheus-format metrics on
+	// http://MetricsAddr/metrics. Empty disables the listener. Bind it to
+	// localhost or a private network: it is unauthenticated.
+	MetricsAddr string
 }
 
 // knownVars lists every HOOKRELAY_* variable the application reads. Any other
 // HOOKRELAY_* variable is rejected so typos fail loudly instead of silently
 // falling back to defaults.
 var knownVars = map[string]bool{
-	"HOOKRELAY_ENV":                   true,
-	"HOOKRELAY_LOG_LEVEL":             true,
-	"HOOKRELAY_HTTP_ADDR":             true,
-	"HOOKRELAY_SHUTDOWN_TIMEOUT":      true,
-	"HOOKRELAY_DELIVERY_HTTP_TIMEOUT": true,
-	"HOOKRELAY_TASK_TIMEOUT":          true,
-	"HOOKRELAY_DELIVERY_LEASE":        true,
-	"HOOKRELAY_ENCRYPTION_KEY":        true,
-	"HOOKRELAY_ALLOW_PRIVATE_TARGETS": true,
-	"HOOKRELAY_WORKER_CONCURRENCY":    true,
-	"HOOKRELAY_DISPATCH_INTERVAL":     true,
-	"HOOKRELAY_DISPATCH_BATCH_SIZE":   true,
-	"HOOKRELAY_DISPATCH_LEASE":        true,
-	"HOOKRELAY_REAPER_INTERVAL":       true,
-	"HOOKRELAY_REAPER_BATCH_SIZE":     true,
+	"HOOKRELAY_ENV":                          true,
+	"HOOKRELAY_LOG_LEVEL":                    true,
+	"HOOKRELAY_HTTP_ADDR":                    true,
+	"HOOKRELAY_SHUTDOWN_TIMEOUT":             true,
+	"HOOKRELAY_DELIVERY_HTTP_TIMEOUT":        true,
+	"HOOKRELAY_TASK_TIMEOUT":                 true,
+	"HOOKRELAY_DELIVERY_LEASE":               true,
+	"HOOKRELAY_ENCRYPTION_KEY":               true,
+	"HOOKRELAY_ALLOW_PRIVATE_TARGETS":        true,
+	"HOOKRELAY_WORKER_CONCURRENCY":           true,
+	"HOOKRELAY_DISPATCH_INTERVAL":            true,
+	"HOOKRELAY_DISPATCH_BATCH_SIZE":          true,
+	"HOOKRELAY_DISPATCH_LEASE":               true,
+	"HOOKRELAY_REAPER_INTERVAL":              true,
+	"HOOKRELAY_REAPER_BATCH_SIZE":            true,
+	"HOOKRELAY_DISPATCH_ENQUEUE_CONCURRENCY": true,
+	"HOOKRELAY_WORKER_POLL_INTERVAL":         true,
+	"HOOKRELAY_DB_MAX_CONNS":                 true,
+	"HOOKRELAY_METRICS_ADDR":                 true,
 }
 
 // Load builds a Config from the given environment. lookup behaves like
@@ -127,11 +150,16 @@ func Load(lookup func(string) (string, bool), environ []string) (*Config, error)
 		TaskTimeout:         l.duration("HOOKRELAY_TASK_TIMEOUT", 30*time.Second),
 		DeliveryLease:       l.duration("HOOKRELAY_DELIVERY_LEASE", 60*time.Second),
 		WorkerConcurrency:   l.intRange("HOOKRELAY_WORKER_CONCURRENCY", 50, 1, 1000),
-		DispatchInterval:    l.duration("HOOKRELAY_DISPATCH_INTERVAL", 500*time.Millisecond),
+		DispatchInterval:    l.duration("HOOKRELAY_DISPATCH_INTERVAL", 200*time.Millisecond),
 		DispatchBatchSize:   l.intRange("HOOKRELAY_DISPATCH_BATCH_SIZE", 500, 1, 10000),
 		DispatchLease:       l.duration("HOOKRELAY_DISPATCH_LEASE", 5*time.Minute),
 		ReaperInterval:      l.duration("HOOKRELAY_REAPER_INTERVAL", 30*time.Second),
 		ReaperBatchSize:     l.intRange("HOOKRELAY_REAPER_BATCH_SIZE", 500, 1, 10000),
+
+		DispatchEnqueueConcurrency: l.intRange("HOOKRELAY_DISPATCH_ENQUEUE_CONCURRENCY", 8, 1, 256),
+		WorkerPollInterval:         l.duration("HOOKRELAY_WORKER_POLL_INTERVAL", 100*time.Millisecond),
+		DBMaxConns:                 l.intRange("HOOKRELAY_DB_MAX_CONNS", 0, 0, 1000),
+		MetricsAddr:                l.optional("HOOKRELAY_METRICS_ADDR", ""),
 	}
 
 	switch cfg.Env {
@@ -145,6 +173,14 @@ func Load(lookup func(string) (string, bool), environ []string) (*Config, error)
 		l.errf("HOOKRELAY_LOG_LEVEL: must be debug, info, warn or error (got %q)", levelStr)
 	}
 
+	if cfg.MetricsAddr != "" {
+		if _, _, err := net.SplitHostPort(cfg.MetricsAddr); err != nil {
+			l.errf("HOOKRELAY_METRICS_ADDR: must be host:port or :port (got %q)", cfg.MetricsAddr)
+		}
+	}
+	if cfg.WorkerPollInterval > 0 && (cfg.WorkerPollInterval < 10*time.Millisecond || cfg.WorkerPollInterval > 10*time.Second) {
+		l.errf("HOOKRELAY_WORKER_POLL_INTERVAL (%s) must be between 10ms and 10s", cfg.WorkerPollInterval)
+	}
 	if _, _, err := net.SplitHostPort(cfg.HTTPAddr); err != nil {
 		l.errf("HOOKRELAY_HTTP_ADDR: must be host:port or :port (got %q)", cfg.HTTPAddr)
 	}
