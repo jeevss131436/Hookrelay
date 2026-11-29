@@ -486,6 +486,15 @@ releases its rows first), then `asynq.Server.Shutdown()` waits for
 in-flight handlers up to the timeout. Anything cut off is left `in_flight` and is
 recovered by the reaper after its lease expires. That is safe, just slower.
 
+A **second** SIGINT/SIGTERM during the drain forces an immediate exit with status 128+signal (130 or 143), and logs
+`second signal received, forcing exit`. The signal channel stays registered after the first signal. The earlier
+`signal.NotifyContext` + `stop()`-in-a-goroutine version had a window in which a second signal was swallowed;
+the Phase 7 real-signal tests found it. After a forced exit, an in-flight delivery stays `in_flight` and the
+reaper recovers it. An in-flight ingest never reached COMMIT, so Postgres rolls it back, and it was never
+answered with 202. `cmd/hookrelay/signals_integration_test.go` runs the real binary and checks both the drain
+and the forced exit (POSIX only; skipped on Windows, where the in-process `TestServeGracefulShutdown` covers the
+drain).
+
 ---
 
 ## 7. Security
