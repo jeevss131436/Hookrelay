@@ -92,11 +92,13 @@ func TestSendSignedExactBytes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res := devSender(5*time.Second).Send(context.Background(), Request{URL: srv.URL + "/hook", Headers: hdr, Body: payload})
+	res := devSender(5*time.Second).Send(context.Background(), Request{URL: srv.URL + "/hook?latency_ms=20", Headers: hdr, Body: payload})
 	if !res.Success() || res.StatusCode != 200 {
 		t.Fatalf("result = %+v", res)
 	}
-	if res.Duration <= 0 || res.StartedAt.IsZero() {
+	// The receiver takes 20ms. Allow for clock granularity (an instant loopback
+	// request can measure as 0 on Windows).
+	if res.Duration < 15*time.Millisecond || res.StartedAt.IsZero() {
 		t.Errorf("latency not recorded: %+v", res)
 	}
 	reqs := rc.Requests()
