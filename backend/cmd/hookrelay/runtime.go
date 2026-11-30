@@ -14,7 +14,8 @@ import (
 )
 
 // Connection pool defaults per role, used when HOOKRELAY_DB_MAX_CONNS is not
-// set (see docs/BENCHMARKS.md, "Connection pools", for the measurements).
+// set (see docs/BENCHMARKS.md, "Connection pools", for what was
+// and was not measured; 12 is a neutral default).
 const apiDefaultMaxConns = 12
 
 // workerDefaultMaxConns sizes the worker pool from what the process runs.

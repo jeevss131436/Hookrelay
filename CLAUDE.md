@@ -5,12 +5,13 @@ PostgreSQL, a Go worker delivers them to registered endpoints with signed HTTP r
 exponential-backoff retries and a full attempt history, and a Next.js dashboard shows
 what happened.
 
-**Status:** Phases 0–6 are complete: scaffolding; schema and data access; the API (API-key auth, endpoint CRUD, event ingestion); the delivery core (Asynq worker, Standard Webhooks signing, SSRF-guarded sender, claim/record fencing, retry scheduling in Postgres); the dispatcher and reaper with end-to-end reliability tests; the read APIs (events, deliveries, attempts), manual retry of dead deliveries, and `GET /v1/stats`; and the Next.js operator dashboard in `web/`. Integration tests pass on a Neon test branch with local Redis. Next is Phase 7 (load tests and hardening). Follow `docs/IMPLEMENTATION_PLAN.md` phase by phase.
+**Status:** Phases 0–7 are complete: scaffolding; schema and data access; the API (API-key auth, endpoint CRUD, event ingestion); the delivery core (Asynq worker, Standard Webhooks signing, SSRF-guarded sender, claim/record fencing, retry scheduling in Postgres); the dispatcher and reaper with end-to-end reliability tests; the read APIs (events, deliveries, attempts), manual retry of dead deliveries, and `GET /v1/stats`; and the Next.js operator dashboard in `web/`. Integration tests pass on a Neon test branch with local Redis. Phase 7 added k6 benchmarks, metrics, a stats covering index, send-time HTTPS enforcement, and fault and shutdown tests. Next is Phase 8 (deployment). Follow `docs/IMPLEMENTATION_PLAN.md` phase by phase.
 
 ## Docs (read before making design changes)
 - `docs/PRODUCT_SPEC.md`: what we're building and what is out of scope for the MVP.
 - `docs/ARCHITECTURE.md`: decisions D1–D8, data flow, schema, API, pitfalls.
 - `docs/IMPLEMENTATION_PLAN.md`: phased MVP plan with checklists.
+- `docs/BENCHMARKS.md`: measured performance, environment, limitations, reading the metrics.
 - `docs/API.md`: REST API reference for implemented routes. Update it whenever a route changes.
 - `docs/UI.md`: dashboard design system (Midnight Indigo tokens, Geist, status colours, logo rules, components). Read before UI changes.
 - `web/README.md`: dashboard setup, configuration and security model.
@@ -70,7 +71,7 @@ neon.ts, package.json, .neon                   # Neon project config (`neon depl
 ```
 Database in prod: Neon project `soft-silence-60663214`, branch `production` (PostgreSQL 18). Pooled `DATABASE_URL` for app
 traffic, `DATABASE_URL_UNPOOLED` for migrations and session state (ARCHITECTURE pitfall 10). Never point tests at it.
-Planned (later phases): `loadtest/` (k6).
+`tests/performance/`: k6 scenarios, `bench.sh` (isolated LOCAL stack) and `suite.sh`; see its README. Benchmark on AC power; never against Neon.
 
 ## Commands
 Run from the repo root. On Windows, use Git Bash (Makefile recipes are POSIX sh).
@@ -92,6 +93,7 @@ make test              # go test ./...  (DB/Redis integration tests run if TEST_
 make fmt / fmt-check / vet / lint
 make tools             # install pinned golangci-lint v2.15.0 + sqlc v1.31.1
 make ci                # fmt-check + vet + lint + sqlc-check + test, same as CI
+tests/performance/bench.sh   # local benchmark stack (prints its commands)
 make build             # bin/hookrelay
 make web-install       # dashboard deps (npm ci); config in web/.env.local (copy web/.env.example)
 make web-dev           # dashboard on http://localhost:3000 (needs the API running)

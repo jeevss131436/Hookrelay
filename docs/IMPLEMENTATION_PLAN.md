@@ -128,13 +128,13 @@ Read `ARCHITECTURE.md` first. The design decisions D1–D8 referenced below are 
 ## Phase 7 — Performance and hardening (~3–4 days)
 
 - [x] k6 scripts: ingest throughput, end-to-end delivery latency and a mixed read/ingest load. They live in `tests/performance/` (not `loadtest/`), with an isolated bench harness (`bench.sh`), a 1M-delivery synthetic seed and SQL reports.
-- [ ] Record results in `docs/BENCHMARKS.md`: hardware, config, events/s, deliveries/s, p50/p95/p99, duplicate rate. *(Needs a run on AC power; see PR #9.)*
+- [x] Record results in `docs/BENCHMARKS.md`: hardware, config, events/s, deliveries/s, p50/p95/p99, duplicate rate. Measured on AC power.
 - [x] Tune pool sizes, Asynq poll interval, concurrent enqueue, and dispatcher interval based on measurements. New settings: `HOOKRELAY_DB_MAX_CONNS`, `HOOKRELAY_WORKER_POLL_INTERVAL`, `HOOKRELAY_DISPATCH_ENQUEUE_CONCURRENCY`, `HOOKRELAY_METRICS_ADDR`.
 - [x] `EXPLAIN ANALYZE` the listing, dispatcher, reaper, worker and stats queries at 1M deliveries. Stats got a covering index (`00003`) and in-memory percentile sorts; a per-status delivery rewrite was measured and rejected.
 - [x] Lightweight Prometheus-format metrics (no dependencies) on an optional listener.
 - [x] HTTPS enforced at send time in production (fail closed), with redirect, proxy and changed-endpoint regression tests.
 - [x] Dashboard Overview polls less often for longer ranges.
-- [x] Reliability tests: database outage at ingest, dispatch and record; a connection dropped mid-transaction; worker crash points; real-signal graceful shutdown, including the second-signal force exit (which fixed a swallowed-signal race).
+- [x] Reliability tests: database outage at ingest, dispatch and record; a connection dropped mid-transaction; worker crash points; real-signal graceful shutdown, including the second-signal force exit (which fixed an ignored second signal).
 
 ## Phase 8 — Deployment (~2–3 days)
 

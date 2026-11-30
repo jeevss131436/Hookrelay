@@ -37,6 +37,7 @@ API_METRICS=${API_METRICS:-127.0.0.1:19101}
 REDIS_DB=${REDIS_DB:-1}
 PG_CONTAINER=${PG_CONTAINER:-hookrelay-postgres-1}
 ENDPOINTS=${ENDPOINTS:-"ok?latency_ms=20"}
+KEY_FILE="$STATE/api_key-$BENCH_DB" # one project key per bench database
 
 die() { echo "bench: $*" >&2; exit 1; }
 # Git Bash on Windows: don't rewrite container paths, and give Docker host
@@ -114,7 +115,7 @@ wait_http() { # url
   die "timed out waiting for $1"
 }
 
-key() { cat "$STATE/api_key"; }
+key() { cat "$KEY_FILE"; }
 
 cmd_build() {
   (cd "$ROOT/backend" && go build -o "$STATE/bin/hookrelay" ./cmd/hookrelay && go build -o "$STATE/bin/mockreceiver" ./cmd/mockreceiver)
@@ -125,8 +126,8 @@ cmd_up() {
   cmd_build
   psql_admin -c "DROP DATABASE IF EXISTS $BENCH_DB WITH (FORCE)" -c "CREATE DATABASE $BENCH_DB"
   run_env "$STATE/bin/hookrelay" migrate up >/dev/null
-  run_env "$STATE/bin/hookrelay" admin create-project --name "bench" 2>/dev/null | grep -oE 'hr_[A-Za-z0-9_-]{43}' | head -1 >"$STATE/api_key"
-  [ -s "$STATE/api_key" ] || die "could not create the bench project"
+  run_env "$STATE/bin/hookrelay" admin create-project --name "bench" 2>/dev/null | grep -oE 'hr_[A-Za-z0-9_-]{43}' | head -1 >"$KEY_FILE"
+  [ -s "$KEY_FILE" ] || die "could not create the bench project"
   # Each Redis DB index gets its own Asynq queues: flush the bench one only.
   docker exec hookrelay-redis-1 redis-cli -a "$REDIS_PASS" --no-auth-warning -n "$REDIS_DB" FLUSHDB >/dev/null
 
@@ -281,8 +282,8 @@ cmd_stats() { # GET /v1/stats query timings: warm medians per window (RUNS=7)
   } | tee "$out"
 }
 
-cmd_migrate() { # apply pending migrations to the bench DB (e.g. after `git pull`)
-  run_env "$STATE/bin/hookrelay" migrate up >/dev/null
+cmd_migrate() { # [up|down]: e.g. after `git pull`, or down for a before/after comparison
+  run_env "$STATE/bin/hookrelay" migrate "${1:-up}" >/dev/null
   run_env "$STATE/bin/hookrelay" migrate version
 }
 

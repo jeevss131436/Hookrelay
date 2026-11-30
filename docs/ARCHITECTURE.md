@@ -332,8 +332,7 @@ migration wins and this section should be fixed.
 - `(project_id, created_at DESC, id DESC)` on `events` and `deliveries`, and `(endpoint_id, created_at DESC, id DESC)` on `deliveries`, support cursor-paginated listings.
 - Added in `00002_read_api_indexes` (Phase 5): `deliveries (project_id, status, created_at DESC, id DESC)` for `GET /v1/deliveries?status=…` (without it a rare status such as `dead` is found by walking the project's whole listing index), and `events (project_id, event_type, created_at DESC, id DESC)` for `GET /v1/events?event_type=…`. Filtering deliveries by `event_type` joins `events` and is not separately indexed.
 - Lookups by `event_id` on `deliveries` use the `UNIQUE (event_id, endpoint_id)` index, so there is no separate index.
-- `delivery_attempts (project_id, finished_at) INCLUDE (error_kind, duration_ms)` serves `GET /v1/stats`. It replaced the plain `(project_id, finished_at)` index in `00003_attempt_stats_covering_index` (Phase 7), so the attempt aggregate is an index-only scan. The stats transaction also raises `work_mem` to 32 MB with transaction scope (`set_config(..., true)`), so the percentile sorts stay in memory. Measured: 30-day window 524 → 119 ms at 1.46M attempts (`docs/BENCHMARKS.md`).
-- `delivery_attempts (project_id, finished_at)` serves per-project stats windows.
+- `delivery_attempts (project_id, finished_at) INCLUDE (error_kind, duration_ms)` serves `GET /v1/stats`. It replaced the plain `(project_id, finished_at)` index in `00003_attempt_stats_covering_index` (Phase 7), so the attempt aggregate is an index-only scan. The stats transaction also raises `work_mem` to 32 MB with transaction scope (`set_config(..., true)`), so the percentile sorts stay in memory. Measured: 30-day window 557 → 122 ms at 1.46M attempts (`docs/BENCHMARKS.md`).
 - `api_keys (project_id, created_at DESC)` serves key listings.
 
 **Decisions made when implementing (Phase 1)**
@@ -488,8 +487,9 @@ recovered by the reaper after its lease expires. That is safe, just slower.
 
 A **second** SIGINT/SIGTERM during the drain forces an immediate exit with status 128+signal (130 or 143), and logs
 `second signal received, forcing exit`. The signal channel stays registered after the first signal. The earlier
-`signal.NotifyContext` + `stop()`-in-a-goroutine version had a window in which a second signal was swallowed;
-the Phase 7 real-signal tests found it. After a forced exit, an in-flight delivery stays `in_flight` and the
+`signal.NotifyContext` + `stop()`-in-a-goroutine version could ignore a second signal, which the Phase 7 real-signal
+tests found. A window around `stop()` is the likely cause but was not isolated (an inherited ignored SIGINT would
+look the same); keeping the channel registered covers both. After a forced exit, an in-flight delivery stays `in_flight` and the
 reaper recovers it. An in-flight ingest never reached COMMIT, so Postgres rolls it back, and it was never
 answered with 202. `cmd/hookrelay/signals_integration_test.go` runs the real binary and checks both the drain
 and the forced exit (POSIX only; skipped on Windows, where the in-process `TestServeGracefulShutdown` covers the
