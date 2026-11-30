@@ -4,9 +4,10 @@ Developer-first webhook infrastructure. You send an event once over a REST API. 
 stores it in PostgreSQL and delivers it to every subscribed endpoint with signed HTTP requests,
 automatic exponential-backoff retries, and a full per-attempt delivery history.
 
-> **Status: the MVP is feature-complete (Phases 0–6 of 8).** Ingestion, endpoint management, signed delivery with
+> **Status: the MVP is feature-complete (Phases 0–7 of 8).** Ingestion, endpoint management, signed delivery with
 > retries, the dispatcher and reaper, the read APIs, manual retry, statistics and the operator dashboard are built
-> and tested. Load tests and deployment are next. See [Roadmap](#roadmap).
+> and tested. Load tests and hardening are done ([`docs/BENCHMARKS.md`](docs/BENCHMARKS.md), local measurements only).
+> Deployment is next. See [Roadmap](#roadmap).
 
 ## How it works
 
@@ -48,12 +49,12 @@ The full design is in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 | Mock receiver | `cmd/mockreceiver`: verifies signatures, logs `webhook-id`, and takes `?status=`, `?latency_ms=`, `?fail_rate=` |
 | Dashboard | `web/`: Next.js 16 operator dashboard. Overview stats and charts, events with their exact payloads, deliveries with the attempt timeline and manual retry, endpoint management with signing-secret reveal. Password-gated, all API calls server-side. See [`web/README.md`](web/README.md). |
 
-Not built yet: k6 benchmarks (Phase 7) and deployment (Phase 8).
+Not built yet: deployment (Phase 8).
 
 ## Tech stack
 
 Go · Chi · pgx/v5 · sqlc · goose · Asynq + Redis · PostgreSQL 18 (Neon) ·
-Next.js 16 + TypeScript + Tailwind CSS v4 + shadcn/ui + Geist + GSAP · Docker · GitHub Actions · k6 (planned)
+Next.js 16 + TypeScript + Tailwind CSS v4 + shadcn/ui + Geist + GSAP · Docker · GitHub Actions · k6
 
 ## Getting started
 
