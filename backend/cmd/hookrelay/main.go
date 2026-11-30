@@ -140,9 +140,8 @@ func (l redisLogger) Printf(ctx context.Context, format string, v ...any) {
 // an uncommitted ingest is rolled back by Postgres and was never answered).
 //
 // The channel stays registered after the first signal. Restoring the default
-// handler from a goroutine instead (signal.NotifyContext + stop) leaves a
-// window in which a second signal is delivered to the already-cancelled
-// context and silently swallowed.
+// handler from a goroutine instead (signal.NotifyContext + stop) can let
+// a second signal reach the already-cancelled context and be ignored.
 func handleSignals(log *slog.Logger) (context.Context, func()) {
 	ctx, cancel := context.WithCancel(context.Background())
 	sigs := make(chan os.Signal, 2)

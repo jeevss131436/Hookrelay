@@ -87,8 +87,9 @@ type Config struct {
 	DispatchEnqueueConcurrency int
 	// WorkerPollInterval is how often an idle worker checks Redis for new
 	// tasks (Asynq TaskCheckInterval). It bounds the pickup delay when the
-	// queue was empty. Asynq's own default is 1s; 100ms halved end-to-end
-	// latency in the Phase 7 benchmarks for ~10 cheap Redis polls/s when idle.
+	// queue was empty. Asynq's own default is 1s; 100ms costs ~10 cheap
+	// Redis polls/s when idle. It was benchmarked together with the dispatch
+	// settings (docs/BENCHMARKS.md), not on its own.
 	WorkerPollInterval time.Duration
 
 	// DBMaxConns caps this process's PostgreSQL pool. Zero means the role
