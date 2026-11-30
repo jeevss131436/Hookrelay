@@ -113,7 +113,9 @@ func (e *env) handler(o SenderOptions) *Handler {
 	return NewHandler(e.st, e.cipher, NewSender(o), HandlerOptions{Lease: time.Minute, Backoff: testPolicy}, discardLogger())
 }
 
-func (e *env) devHandler() *Handler { return e.handler(SenderOptions{AllowPrivate: true}) }
+func (e *env) devHandler() *Handler {
+	return e.handler(SenderOptions{AllowPrivate: true, AllowHTTP: true})
+}
 
 func (e *env) delivery(id pgtype.UUID) sqlcgen.Delivery {
 	e.t.Helper()
@@ -239,7 +241,7 @@ func TestDeliverTimeoutSchedulesRetry(t *testing.T) {
 	id, _, _ := e.pendingDelivery(srv.URL + "/hook?latency_ms=3000")
 	p := e.queue(id)
 
-	if out := e.deliver(e.handler(SenderOptions{AllowPrivate: true, Timeout: 300 * time.Millisecond}), p); out != OutcomeScheduled {
+	if out := e.deliver(e.handler(SenderOptions{AllowPrivate: true, AllowHTTP: true, Timeout: 300 * time.Millisecond}), p); out != OutcomeScheduled {
 		t.Fatalf("outcome = %s", out)
 	}
 	a := e.attempts(id)
@@ -347,7 +349,7 @@ func TestDNSRebindingIsBlockedAndPermanent(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	rc, srv := receiver(t, "")
-	url := "http://hooks.example.com:" + port(t, srv) + "/hook"
+	url := "https://hooks.example.com:" + port(t, srv) + "/hook"
 	r := &fakeResolver{answers: [][]netip.Addr{addrs("93.184.215.14"), addrs("127.0.0.1")}}
 	id, _, _ := e.pendingDeliveryWithPolicy(url, ssrf.Policy{Resolver: r})
 	p := e.queue(id)
@@ -547,7 +549,7 @@ func TestUndecryptableSecretLeavesDeliveryForReaper(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := NewHandler(e.st, wrongKey, NewSender(SenderOptions{AllowPrivate: true}), HandlerOptions{Backoff: testPolicy}, discardLogger())
+	h := NewHandler(e.st, wrongKey, NewSender(SenderOptions{AllowPrivate: true, AllowHTTP: true}), HandlerOptions{Backoff: testPolicy}, discardLogger())
 	if _, err := h.Deliver(e.ctx, p); err == nil {
 		t.Fatal("expected an error with the wrong encryption key")
 	}

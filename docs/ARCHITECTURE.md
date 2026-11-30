@@ -332,6 +332,7 @@ migration wins and this section should be fixed.
 - `(project_id, created_at DESC, id DESC)` on `events` and `deliveries`, and `(endpoint_id, created_at DESC, id DESC)` on `deliveries`, support cursor-paginated listings.
 - Added in `00002_read_api_indexes` (Phase 5): `deliveries (project_id, status, created_at DESC, id DESC)` for `GET /v1/deliveries?status=…` (without it a rare status such as `dead` is found by walking the project's whole listing index), and `events (project_id, event_type, created_at DESC, id DESC)` for `GET /v1/events?event_type=…`. Filtering deliveries by `event_type` joins `events` and is not separately indexed.
 - Lookups by `event_id` on `deliveries` use the `UNIQUE (event_id, endpoint_id)` index, so there is no separate index.
+- `delivery_attempts (project_id, finished_at) INCLUDE (error_kind, duration_ms)` serves `GET /v1/stats`. It replaced the plain `(project_id, finished_at)` index in `00003_attempt_stats_covering_index` (Phase 7), so the attempt aggregate is an index-only scan. The stats transaction also raises `work_mem` to 32 MB with transaction scope (`set_config(..., true)`), so the percentile sorts stay in memory. Measured: 30-day window 524 → 119 ms at 1.46M attempts (`docs/BENCHMARKS.md`).
 - `delivery_attempts (project_id, finished_at)` serves per-project stats windows.
 - `api_keys (project_id, created_at DESC)` serves key listings.
 
@@ -485,6 +486,15 @@ releases its rows first), then `asynq.Server.Shutdown()` waits for
 in-flight handlers up to the timeout. Anything cut off is left `in_flight` and is
 recovered by the reaper after its lease expires. That is safe, just slower.
 
+A **second** SIGINT/SIGTERM during the drain forces an immediate exit with status 128+signal (130 or 143), and logs
+`second signal received, forcing exit`. The signal channel stays registered after the first signal. The earlier
+`signal.NotifyContext` + `stop()`-in-a-goroutine version had a window in which a second signal was swallowed;
+the Phase 7 real-signal tests found it. After a forced exit, an in-flight delivery stays `in_flight` and the
+reaper recovers it. An in-flight ingest never reached COMMIT, so Postgres rolls it back, and it was never
+answered with 202. `cmd/hookrelay/signals_integration_test.go` runs the real binary and checks both the drain
+and the forced exit (POSIX only; skipped on Windows, where the in-process `TestServeGracefulShutdown` covers the
+drain).
+
 ---
 
 ## 7. Security
@@ -492,7 +502,11 @@ recovered by the reaper after its lease expires. That is safe, just slower.
 - **API keys:** `hr_` plus 43 base62 characters (~256 bits). Only the SHA-256 is stored, and lookup is by hash. Since the attacker never sees stored hashes and the key space is 2^256, timing on the index lookup reveals nothing useful. Malformed keys are rejected before any DB call and must be answered with the same 401 as unknown keys. See §4.1.
 - **Endpoint secrets:** `whsec_` plus base64 of 32 random bytes. Stored encrypted with AES-256-GCM using `HOOKRELAY_ENCRYPTION_KEY` from env. They must be reversible because HookRelay signs with them. See §4.1.
 - **SSRF:** the delivery dialer resolves the host and **rejects private, loopback, link-local, CGNAT and metadata IPs** (`10/8`, `172.16/12`, `192.168/16`, `127/8`, `169.254/16`, `100.64/10`, `::1`, `fc00::/7`, `fe80::/10`). The check runs in `net.Dialer.Control`, so it applies to the IP actually connected to, which defeats DNS rebinding. Redirects are disabled. `HOOKRELAY_ALLOW_PRIVATE_TARGETS=true` exists for local development only.
-- **Endpoint URLs:** `https` is required unless dev mode is on. Length limits are enforced.
+- **Endpoint URLs:** `https` is required in production. Length limits are enforced. HTTPS is checked twice:
+  - **At registration** (`ssrf.Policy.RequireHTTPS`, create and update).
+  - **At send time, on every attempt** (Phase 7). The worker re-reads the endpoint URL from Postgres for each attempt. A stored row may never have passed production validation: it was registered while the same database ran in `development`, edited directly, or restored from elsewhere. So the sender refuses plain `http://` itself, and the request never leaves. The attempt is recorded as a permanent `ssrf_blocked` failure; once the URL is fixed, the delivery can be retried manually. The check runs in `Sender.Send`, and again in an `https`-only round-tripper, so no path through the delivery client (a followed redirect, a future caller) can send plain HTTP.
+  - The sender is HTTPS-only by default (`SenderOptions.AllowHTTP` is false unless set). The worker sets `AllowHTTP` only when `HOOKRELAY_ENV` is `development` or `test`, so any other environment fails closed. No setting turns HTTPS off in production.
+- **Proxies:** the delivery transport has `Proxy: nil`, so `HTTP(S)_PROXY`/`ALL_PROXY` are ignored. A proxy would become the connected and checked address. A regression test sets every proxy variable and checks that the proxy is never contacted.
 - **Timestamp in signature:** lets receivers reject replays older than 5 minutes.
 
 ---

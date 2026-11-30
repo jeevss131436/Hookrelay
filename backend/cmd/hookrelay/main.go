@@ -108,15 +108,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	slog.SetDefault(log)
 	redis.SetLogger(redisLogger{log.With(slog.String("component", "redis"))})
 
-	// The first SIGINT/SIGTERM cancels ctx and starts a graceful shutdown.
-	// stop() is called as soon as shutdown begins, so a second signal kills
-	// the process immediately.
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	go func() {
-		<-ctx.Done()
-		stop()
-	}()
+	ctx, stopSignals := handleSignals(log)
+	defer stopSignals()
 
 	err = cmd.run(ctx, &cmdEnv{cfg: cfg, log: log, args: args[1:], stdout: stdout})
 	var uerr *usageError
@@ -138,4 +131,46 @@ type redisLogger struct{ log *slog.Logger }
 
 func (l redisLogger) Printf(ctx context.Context, format string, v ...any) {
 	l.log.WarnContext(ctx, fmt.Sprintf(format, v...))
+}
+
+// handleSignals returns a context cancelled by the first SIGINT/SIGTERM,
+// which starts a graceful shutdown. A second signal forces an immediate exit
+// with status 128+signal (130 for SIGINT, 143 for SIGTERM): anything still in
+// flight is abandoned (a delivery stays in_flight and the reaper recovers it;
+// an uncommitted ingest is rolled back by Postgres and was never answered).
+//
+// The channel stays registered after the first signal. Restoring the default
+// handler from a goroutine instead (signal.NotifyContext + stop) leaves a
+// window in which a second signal is delivered to the already-cancelled
+// context and silently swallowed.
+func handleSignals(log *slog.Logger) (context.Context, func()) {
+	ctx, cancel := context.WithCancel(context.Background())
+	sigs := make(chan os.Signal, 2)
+	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
+	done := make(chan struct{})
+	go func() {
+		select {
+		case sig := <-sigs:
+			log.Info("signal received, shutting down gracefully (send it again to force exit)",
+				slog.String("signal", sig.String()))
+			cancel()
+		case <-done:
+			return
+		}
+		select {
+		case sig := <-sigs:
+			code := 1
+			if s, ok := sig.(syscall.Signal); ok {
+				code = 128 + int(s)
+			}
+			log.Warn("second signal received, forcing exit", slog.String("signal", sig.String()), slog.Int("exit_code", code))
+			os.Exit(code)
+		case <-done:
+		}
+	}()
+	return ctx, func() {
+		signal.Stop(sigs)
+		close(done)
+		cancel()
+	}
 }

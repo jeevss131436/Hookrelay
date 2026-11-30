@@ -70,6 +70,14 @@ type SenderOptions struct {
 	// AllowPrivate disables the address checks. Local development and tests
 	// only; config refuses it in production.
 	AllowPrivate bool
+	// AllowHTTP permits plain http:// destinations. The zero value requires
+	// HTTPS, so a sender is HTTPS-only unless a caller opts out; the worker
+	// opts out only when HOOKRELAY_ENV is not production. There is no
+	// setting that disables HTTPS in production.
+	AllowHTTP bool
+	// RootCAs overrides the trusted certificate authorities (tests only; nil
+	// uses the system roots).
+	RootCAs *x509.CertPool
 	// Resolver resolves hostnames; nil uses net.DefaultResolver. Tests inject
 	// a fake one to simulate DNS rebinding.
 	Resolver ssrf.Resolver
@@ -79,7 +87,27 @@ type SenderOptions struct {
 // (ARCHITECTURE §6.1, §7). It is safe for concurrent use. Never use
 // http.DefaultClient for deliveries (CLAUDE.md invariant 9).
 type Sender struct {
-	client *http.Client
+	client    *http.Client
+	allowHTTP bool
+}
+
+// errHTTPSRequired is returned for a plain-http destination when the sender
+// requires HTTPS. It is classified as ssrf_blocked (a permanent failure).
+var errHTTPSRequired = errors.New("destination must use https (plain http is refused in production)")
+
+// httpsOnly refuses any request that is not https before it reaches the
+// transport: defence in depth behind the check in Send, so no code path
+// through this client (a redirect, a future caller) can send plain HTTP.
+type httpsOnly struct{ next http.RoundTripper }
+
+func (t httpsOnly) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL == nil || r.URL.Scheme != "https" {
+		if r.Body != nil {
+			_ = r.Body.Close()
+		}
+		return nil, errHTTPSRequired
+	}
+	return t.next.RoundTrip(r)
 }
 
 // NewSender builds the shared client.
@@ -93,6 +121,8 @@ type Sender struct {
 //     cannot route a delivery to an internal address.
 //  3. No proxy (an HTTP proxy would make the proxy, not the target, the
 //     connected address) and no redirects (a redirect could point anywhere).
+//  4. Unless AllowHTTP is set, only https:// is sent, checked in Send and
+//     again in the transport (production: ARCHITECTURE §7).
 func NewSender(o SenderOptions) *Sender {
 	if o.Timeout <= 0 {
 		o.Timeout = 10 * time.Second
@@ -141,7 +171,7 @@ func NewSender(o SenderOptions) *Sender {
 		Proxy:                 nil,
 		DialContext:           dial,
 		ForceAttemptHTTP2:     true,
-		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12},
+		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: o.RootCAs},
 		TLSHandshakeTimeout:   o.Timeout,
 		ResponseHeaderTimeout: o.Timeout,
 		MaxIdleConns:          256,
@@ -149,8 +179,12 @@ func NewSender(o SenderOptions) *Sender {
 		IdleConnTimeout:       90 * time.Second,
 		ExpectContinueTimeout: time.Second,
 	}
-	return &Sender{client: &http.Client{
-		Transport: transport,
+	var rt http.RoundTripper = transport
+	if !o.AllowHTTP {
+		rt = httpsOnly{next: transport}
+	}
+	return &Sender{allowHTTP: o.AllowHTTP, client: &http.Client{
+		Transport: rt,
 		Timeout:   o.Timeout,
 		// Never follow redirects: return the 3xx itself, which counts as a
 		// failed attempt (PRODUCT_SPEC §4.3).
@@ -232,6 +266,13 @@ func (s *Sender) Send(ctx context.Context, req Request) Result {
 		res.ErrorKind, res.ErrorMsg, res.Permanent = ErrKindConnection, "invalid endpoint url", true
 		return res
 	}
+	if u.Scheme != "https" && !s.allowHTTP {
+		// Checked on every attempt, against the endpoint URL as it is now:
+		// a row that was registered (or edited) outside production rules
+		// never gets a request. No network activity happens.
+		res.ErrorKind, res.ErrorMsg, res.Permanent = ErrKindSSRFBlocked, errHTTPSRequired.Error(), true
+		return res
+	}
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(req.Body))
 	if err != nil {
 		res.ErrorKind, res.ErrorMsg, res.Permanent = ErrKindConnection, "invalid endpoint url", true
@@ -293,7 +334,7 @@ func classify(err error) (kind, msg string) {
 	var invalidCert x509.CertificateInvalidError
 	var netErr net.Error
 	switch {
-	case errors.As(err, &blocked):
+	case errors.As(err, &blocked), errors.Is(err, errHTTPSRequired):
 		return ErrKindSSRFBlocked, msg
 	case errors.As(err, &dnsErr):
 		return ErrKindDNS, msg

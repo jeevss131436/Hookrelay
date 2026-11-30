@@ -25,6 +25,15 @@ FROM deliveries
 WHERE project_id = @project_id
   AND created_at >= @window_start
   AND created_at < @window_end;
+-- (A per-status rewrite, one index-only scan per enum value, was measured in
+-- Phase 7 and rejected: slower as a prepared statement. docs/BENCHMARKS.md.)
+
+-- Sorting a long window's attempt durations for the percentiles spills to disk
+-- at the default 4MB work_mem. Raised for the stats transaction only (SET
+-- LOCAL semantics: it ends with the transaction, so it is safe behind a
+-- transaction-mode pooler). At most two such sorts run per stats request.
+-- name: SetStatsWorkMem :exec
+SELECT set_config('work_mem', '32MB', true);
 
 -- A successful attempt has no error_kind: the worker records an error_kind for
 -- every failure, including non-2xx responses. Latency is the attempt's

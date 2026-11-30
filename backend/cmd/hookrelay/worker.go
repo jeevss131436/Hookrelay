@@ -153,6 +153,9 @@ func startHandlers(cfg *config.Config, log *slog.Logger, st *store.Store, rdb *r
 	sender := delivery.NewSender(delivery.SenderOptions{
 		Timeout:      cfg.DeliveryHTTPTimeout,
 		AllowPrivate: cfg.AllowPrivateTargets,
+		// Plain http:// only in development and test. Any other environment,
+		// including one added later, gets the HTTPS-only sender (fail closed).
+		AllowHTTP: cfg.Env == config.EnvDevelopment || cfg.Env == config.EnvTest,
 	})
 	handler := delivery.NewHandler(st, cipher, sender,
 		delivery.HandlerOptions{Lease: cfg.DeliveryLease, Backoff: policy, Metrics: m}, log.With(slog.String("component", "delivery")))

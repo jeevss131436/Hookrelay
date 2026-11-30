@@ -29,7 +29,7 @@ import (
 
 // devSender may reach httptest servers on 127.0.0.1.
 func devSender(timeout time.Duration) *Sender {
-	return NewSender(SenderOptions{Timeout: timeout, AllowPrivate: true})
+	return NewSender(SenderOptions{Timeout: timeout, AllowPrivate: true, AllowHTTP: true})
 }
 
 // countingServer counts requests and answers with h.
@@ -200,11 +200,12 @@ func TestSanitizeText(t *testing.T) {
 func TestSendBlocksPrivateAddresses(t *testing.T) {
 	srv, hits := countingServer(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(200) })
 	s := NewSender(SenderOptions{Timeout: 2 * time.Second}) // production settings
+	// https:// so the address checks (not the scheme check) are what blocks.
 	for _, u := range []string{
-		srv.URL,                              // 127.0.0.1 literal
-		"http://[::1]:" + port(t, srv) + "/", // IPv6 loopback
-		"http://169.254.169.254/latest/meta-data/", // cloud metadata
-		"http://10.0.0.1/",
+		"https://127.0.0.1:" + port(t, srv) + "/",   // IPv4 loopback literal
+		"https://[::1]:" + port(t, srv) + "/",       // IPv6 loopback
+		"https://169.254.169.254/latest/meta-data/", // cloud metadata
+		"https://10.0.0.1/",
 	} {
 		res := s.Send(context.Background(), Request{URL: u, Body: []byte(`{}`)})
 		if res.ErrorKind != ErrKindSSRFBlocked || !res.Permanent {
@@ -219,7 +220,7 @@ func TestSendBlocksPrivateAddresses(t *testing.T) {
 func TestSendDefeatsDNSRebinding(t *testing.T) {
 	srv, hits := countingServer(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(200) })
 	host := "hooks.example.com"
-	u := "http://" + host + ":" + port(t, srv) + "/hook"
+	u := "https://" + host + ":" + port(t, srv) + "/hook"
 
 	// Registration-time lookup sees a public address; by delivery time the
 	// attacker's DNS answers with loopback.

@@ -27,8 +27,11 @@ key never reaches the browser.
 | `/settings` | API connection and readiness, session, sign out | `GET /readyz` |
 | `/login` | Password sign-in | — |
 
-Lists are cursor-paginated (Newer / Older). Pages poll every 5–15 s with `router.refresh()`, never overlapping and
-paused while the tab is hidden. No WebSockets.
+Lists are cursor-paginated (Newer / Older). Pages poll with `router.refresh()` (`components/auto-refresh.tsx`, rules in
+`lib/poll.ts`): never overlapping, paused while the tab is hidden, and on return they refresh only if the data is at
+least one interval old. Detail and list pages poll every 5–15 s. The Overview scales with its range, because a long
+window is the most expensive stats query and changes least: 1h every 10 s, 24h 15 s, 7d 60 s, 30d 2 min
+(`RANGES[...].refreshMs` in `lib/ranges.ts`). No WebSockets.
 
 ## Run it locally
 

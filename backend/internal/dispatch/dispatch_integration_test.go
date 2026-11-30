@@ -436,7 +436,7 @@ func TestDispatcherCrashBeforeEnqueueIsRecoveredByReaper(t *testing.T) {
 
 	// Had the crashed dispatcher's task reached Redis after all, it would
 	// now be stale: a worker processing it claims nothing.
-	h := delivery.NewHandler(e.st, e.cipher, delivery.NewSender(delivery.SenderOptions{AllowPrivate: true}),
+	h := delivery.NewHandler(e.st, e.cipher, delivery.NewSender(delivery.SenderOptions{AllowPrivate: true, AllowHTTP: true}),
 		delivery.HandlerOptions{Backoff: testPolicy}, discardLogger())
 	old := delivery.Payload{ProjectID: crashed[0].ProjectID, DeliveryID: crashed[0].ID,
 		AttemptCount: crashed[0].AttemptCount, QueuedAt: crashed[0].QueuedAt}
@@ -697,7 +697,7 @@ func TestStaleWorkerCannotOverwriteReaperRecovery(t *testing.T) {
 	p := q.payloadFor(ids[0])[0]
 
 	// Lease of 1 ms: the reaper may take over as soon as the worker is busy.
-	h := delivery.NewHandler(e.st, e.cipher, delivery.NewSender(delivery.SenderOptions{AllowPrivate: true}),
+	h := delivery.NewHandler(e.st, e.cipher, delivery.NewSender(delivery.SenderOptions{AllowPrivate: true, AllowHTTP: true}),
 		delivery.HandlerOptions{Lease: time.Millisecond, Backoff: testPolicy}, discardLogger())
 	var out delivery.Outcome
 	done := make(chan struct{})
@@ -858,7 +858,7 @@ func (rc *verifyingReceiver) badSignatures() int {
 }
 
 func (e *env) handler(lease time.Duration) *delivery.Handler {
-	return delivery.NewHandler(e.st, e.cipher, delivery.NewSender(delivery.SenderOptions{AllowPrivate: true, Timeout: 5 * time.Second}),
+	return delivery.NewHandler(e.st, e.cipher, delivery.NewSender(delivery.SenderOptions{AllowPrivate: true, AllowHTTP: true, Timeout: 5 * time.Second}),
 		delivery.HandlerOptions{Lease: lease, Backoff: backoff.New(50*time.Millisecond, 200*time.Millisecond)}, discardLogger())
 }
 
