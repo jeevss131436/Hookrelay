@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -138,7 +139,8 @@ func TestMigrateCLI(t *testing.T) {
 
 	code, stdout, stderr := runCLI(t, db.URL, "migrate", "up")
 	if code != 0 || !strings.Contains(stdout, "Applied  00001_initial_schema.sql") ||
-		!strings.Contains(stdout, "Applied  00002_read_api_indexes.sql") || !strings.Contains(stdout, "Schema version: 2") {
+		!strings.Contains(stdout, "Applied  00002_read_api_indexes.sql") ||
+		!strings.Contains(stdout, "Applied  00003_attempt_stats_covering_index.sql") || !strings.Contains(stdout, "Schema version: 3") {
 		t.Fatalf("up: exit %d\nstdout: %s\nstderr: %s", code, stdout, stderr)
 	}
 	if _, stdout, _ = runCLI(t, db.URL, "migrate", "up"); !strings.Contains(stdout, "No pending migrations.") {
@@ -148,11 +150,10 @@ func TestMigrateCLI(t *testing.T) {
 		t.Errorf("status: %s", stdout)
 	}
 	// Each down undoes one migration; every migration must be reversible.
-	if code, stdout, _ = runCLI(t, db.URL, "migrate", "down"); code != 0 || !strings.Contains(stdout, "Schema version: 1") {
-		t.Errorf("first down: exit %d: %s", code, stdout)
-	}
-	if code, stdout, _ = runCLI(t, db.URL, "migrate", "down"); code != 0 || !strings.Contains(stdout, "Schema version: 0") {
-		t.Errorf("second down: exit %d: %s", code, stdout)
+	for want := 2; want >= 0; want-- {
+		if code, stdout, _ = runCLI(t, db.URL, "migrate", "down"); code != 0 || !strings.Contains(stdout, fmt.Sprintf("Schema version: %d", want)) {
+			t.Errorf("down to %d: exit %d: %s", want, code, stdout)
+		}
 	}
 	if _, stdout, _ = runCLI(t, db.URL, "migrate", "version"); !strings.Contains(stdout, "Schema version: 0") {
 		t.Errorf("version: %s", stdout)
