@@ -33,23 +33,39 @@ The full design is in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 | Area | State |
 |---|---|
-| Go service skeleton | `hookrelay api` with strict env config, JSON logging, request IDs, graceful shutdown, `/healthz`, `/readyz` |
+| Go service skeleton | `hookrelay api` with strict env config, JSON logging, request IDs, graceful shutdown (a second signal forces exit), `/healthz`, `/readyz` |
 | Database schema | 6 tables (projects, api_keys, endpoints, events, deliveries, delivery_attempts). Tenant isolation is enforced by composite foreign keys. Migrations are reversible. |
 | Migrations | `hookrelay migrate up\|down\|status\|version` (goose, embedded, advisory-locked) |
 | Data access | sqlc-generated, type-safe queries on pgx/v5; transaction helper |
 | Secrets | API keys stored as SHA-256 hashes only; endpoint signing secrets encrypted with AES-256-GCM; secret types redact themselves in logs |
 | Admin CLI | `hookrelay admin create-project` / `create-key` (the plaintext key is shown once) |
 | Hosting | PostgreSQL 18 on **Neon**: pooled URL for the app, direct URL for migrations |
-| CI | GitHub Actions: gofmt, go vet, golangci-lint, sqlc drift check, `go test -race` with Postgres and Redis |
+| CI | GitHub Actions: gofmt, go vet, golangci-lint, sqlc drift check, `go test -race` with Postgres and Redis; dashboard typecheck, lint, tests and production build |
 | REST API | `POST /v1/events` (idempotent ingest with fan-out in one transaction) and `/v1/endpoints` CRUD. See [`docs/API.md`](docs/API.md). |
 | Read APIs & stats | List and inspect events (exact payload), deliveries and every attempt, with cursor pagination and filters (status, endpoint, event, event type, date range). `POST /v1/deliveries/{id}/retry` gives a dead delivery one more attempt without touching its history. `GET /v1/stats`: counts by status, success/failure rates, p50/p95 latency. |
-| Security | Bearer API keys (hash lookup; revoked keys rejected); SSRF checks on endpoint URLs at registration *and* at connect time (DNS-rebinding safe); signing secrets bound to their endpoint |
+| Security | Bearer API keys (hash lookup; revoked keys rejected); SSRF checks on endpoint URLs at registration *and* at connect time (DNS-rebinding safe); HTTPS enforced on every send outside development and test; signing secrets bound to their endpoint |
 | Delivery worker | `hookrelay worker`: Asynq task handler that claims a delivery with a conditional update, signs it (Standard Webhooks HMAC-SHA256), POSTs the exact stored bytes, and records the attempt, fenced on `attempt_count`. Failures are rescheduled in PostgreSQL with exponential backoff and jitter, or marked `dead`. |
 | Dispatcher & reaper | The dispatcher moves due deliveries from PostgreSQL into Redis (commit first, enqueue after; releases them if Redis is down). The reaper re-dispatches queued deliveries whose task never ran and recovers in-flight deliveries whose worker died. Both run inside `hookrelay worker`, or alone as `hookrelay dispatcher` / `hookrelay reaper`. |
+| Metrics | Optional Prometheus-format `/metrics` for the API and worker (`HOOKRELAY_METRICS_ADDR`, off by default; unauthenticated, so bind it to a private address) |
 | Mock receiver | `cmd/mockreceiver`: verifies signatures, logs `webhook-id`, and takes `?status=`, `?latency_ms=`, `?fail_rate=` |
 | Dashboard | `web/`: Next.js 16 operator dashboard. Overview stats and charts, events with their exact payloads, deliveries with the attempt timeline and manual retry, endpoint management with signing-secret reveal. Password-gated, all API calls server-side. See [`web/README.md`](web/README.md). |
 
 Not built yet: deployment (Phase 8).
+
+## Performance
+
+Measured on one 12-core Snapdragon X Elite laptop on AC power, with everything running on that machine over
+loopback. **These are local results, not a production capacity claim.**
+
+| Test | Result |
+|---|---|
+| End to end at 300 events/s (ingest commit to delivery recorded) | p50 221 ms, p95 321 ms, p99 357 ms |
+| Ingest API, ramping 100 to 600 requests/s | p50 6.4 to 6.9 ms, p95 15.5 to 21.5 ms |
+| One worker under overload (800/s offered) | about 700 deliveries/s; a backlog builds above that |
+| `GET /v1/stats` attempts query, 30 days, 1.46M attempts | 122 ms (557 ms before Phase 7) |
+
+No deliveries were lost or duplicated in the ingest and end-to-end runs. The environment, commands, every run and the
+limitations are in [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
 
 ## Tech stack
 
@@ -82,6 +98,7 @@ Then:
 ```bash
 make create-project NAME="Acme"   # prints a project ID and an API key (shown once)
 make run-api                      # http://localhost:8080/healthz and /readyz
+make run-worker                   # in a second terminal: delivers ingested events
 ```
 
 `/readyz` returns 200 only when both Postgres and Redis are reachable.
@@ -97,9 +114,10 @@ make run-api                      # http://localhost:8080/healthz and /readyz
 | `make run-worker` | Run the delivery worker (handlers + dispatcher + reaper) |
 | `make sqlc` / `sqlc-check` | Regenerate data-access code / fail if it is stale |
 | `make test` | Run tests (database integration tests run when `TEST_DATABASE_URL` is set) |
+| `tests/performance/bench.sh` | Local benchmark stack, isolated from `.env` databases ([guide](tests/performance/README.md)) |
 | `make web-install` / `web-dev` | Install the dashboard's dependencies / run it on http://localhost:3000 (config in `web/.env.local`) |
 | `make web-ci` | Dashboard typecheck, lint, tests and production build |
-| `make ci` | gofmt check, vet, lint, sqlc check and tests: the same checks as CI |
+| `make ci` / `ci-all` | gofmt check, vet, lint, sqlc check and Go tests / the same plus `web-ci` |
 
 ## Repository layout
 
@@ -117,9 +135,11 @@ backend/
   internal/delivery/    Asynq task + handler (claim, send, record), SSRF-guarded HTTP sender
   internal/dispatch/    dispatcher and reaper loops
   internal/history/     read APIs, manual retry, statistics
+  internal/metrics/     Prometheus-format metrics (no dependencies)
   internal/signing/     Standard Webhooks sign/verify
   internal/backoff/     retry schedule (exponential, full jitter, Retry-After)
-docs/                   product spec, architecture, implementation plan
+docs/                   product spec, architecture, API reference, implementation plan, benchmarks
+tests/performance/      k6 scenarios and the local benchmark harness
 neon.ts                 Neon project configuration (`neon deploy`)
 web/                    Next.js dashboard (web/README.md); design system in docs/UI.md
 logo/                   brand assets (source of truth; copied unmodified to web/public/brand)
@@ -143,11 +163,12 @@ Unknown or malformed `HOOKRELAY_*` variables stop the process at startup. Requir
 | 4 | Dispatcher, reaper, end-to-end reliability tests | ✅ Done |
 | 5 | Read APIs, manual retry, stats | ✅ Done |
 | 6 | Next.js dashboard | ✅ Done |
-| 7 | k6 load tests and published benchmarks | |
+| 7 | Load tests and benchmarks, performance tuning, metrics, reliability and shutdown tests, send-time HTTPS enforcement | ✅ Done |
 | 8 | Deployment | |
 
 Details are in [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md). The product scope is in
 [`docs/PRODUCT_SPEC.md`](docs/PRODUCT_SPEC.md).
 
 **Known gaps:** production Redis is not provisioned yet (Phase 8); locally, `make dev-up` runs it in Docker.
-Ingestion and the read APIs do not need Redis; only delivery does.
+Ingestion and the read APIs do not need Redis; only delivery does. Performance limitations are listed in
+[`docs/BENCHMARKS.md`](docs/BENCHMARKS.md#limitations).
