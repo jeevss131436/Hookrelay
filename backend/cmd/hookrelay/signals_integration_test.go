@@ -275,14 +275,14 @@ func startAPIWithBlockedIngest(t *testing.T) *apiFixture {
 		t.Fatal(err)
 	}
 	k := secrets.GenerateAPIKey()
-	if _, err := st.CreateAPIKey(ctx, sqlcgen.CreateAPIKeyParams{ProjectID: p.ID, Name: "t", Prefix: k.Prefix, KeyHash: k.Hash}); err != nil {
-		t.Fatal(err)
+	if _, keyErr := st.CreateAPIKey(ctx, sqlcgen.CreateAPIKeyParams{ProjectID: p.ID, Name: "t", Prefix: k.Prefix, KeyHash: k.Hash}); keyErr != nil {
+		t.Fatal(keyErr)
 	}
 	addr := freeAddr(t)
 	c := startChild(t, signalEnv(db.URL, redisURL, secrets.GenerateKey().Base64(), "HOOKRELAY_HTTP_ADDR="+addr), "api")
 	waitUntil(t, 30*time.Second, "api /healthz", func() bool {
-		resp, err := http.Get("http://" + addr + "/healthz")
-		if err != nil {
+		resp, getErr := http.Get("http://" + addr + "/healthz")
+		if getErr != nil {
 			return false
 		}
 		_ = resp.Body.Close()
@@ -463,9 +463,9 @@ func startWorkerWithBlockedDelivery(t *testing.T, redisDB int) *workerFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := endpoints.NewService(st, cipher, ssrf.Policy{AllowPrivate: true}).
-		Create(ctx, p.ID, endpoints.CreateParams{URL: srv.URL + "/hook"}); err != nil {
-		t.Fatal(err)
+	if _, _, epErr := endpoints.NewService(st, cipher, ssrf.Policy{AllowPrivate: true}).
+		Create(ctx, p.ID, endpoints.CreateParams{URL: srv.URL + "/hook"}); epErr != nil {
+		t.Fatal(epErr)
 	}
 	r, err := ingest.NewService(st).Ingest(ctx, p.ID, ingest.Request{EventType: "order.paid", Payload: []byte(`{"n":1}`)})
 	if err != nil || r.DeliveriesCreated != 1 {
