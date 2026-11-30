@@ -108,11 +108,15 @@ func TestHTTPSOnlyTransportGuard(t *testing.T) {
 	next := &countingRoundTripper{}
 	guard := httpsOnly{next: next}
 	req, _ := http.NewRequest(http.MethodPost, "http://example.com/hook", strings.NewReader("x"))
-	if _, err := guard.RoundTrip(req); !errors.Is(err, errHTTPSRequired) || next.n.Load() != 0 {
+	resp, err := guard.RoundTrip(req)
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	if !errors.Is(err, errHTTPSRequired) || next.n.Load() != 0 {
 		t.Fatalf("http request: err %v, forwarded %d", err, next.n.Load())
 	}
 	req, _ = http.NewRequest(http.MethodPost, "https://example.com/hook", strings.NewReader("x"))
-	resp, err := guard.RoundTrip(req)
+	resp, err = guard.RoundTrip(req)
 	if err != nil || next.n.Load() != 1 {
 		t.Fatalf("https request: err %v, forwarded %d", err, next.n.Load())
 	}

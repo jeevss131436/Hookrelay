@@ -45,9 +45,9 @@ func NewFaultyPool(t testing.TB, db DB, maxConns int32) (*pgxpool.Pool, *Faults)
 		if down {
 			return nil, ErrOutage
 		}
-		c, err := dialer.DialContext(ctx, network, addr)
-		if err != nil {
-			return nil, err
+		c, dialErr := dialer.DialContext(ctx, network, addr)
+		if dialErr != nil {
+			return nil, dialErr
 		}
 		f.mu.Lock()
 		defer f.mu.Unlock()
