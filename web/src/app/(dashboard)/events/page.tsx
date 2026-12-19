@@ -46,7 +46,7 @@ export default async function EventsPage({ searchParams }: PageProps<"/events">)
           <ErrorState error={page.error} />
         ) : page.data.data.length === 0 ? (
           <EmptyState
-            icon={RadioTowerIcon}
+            icon={<RadioTowerIcon />}
             title={filtered ? "No events match these filters" : "No events yet"}
             description={
               filtered ? "Try a wider date range or another event type." : "Send one with POST /v1/events and it appears here."

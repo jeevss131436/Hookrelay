@@ -40,7 +40,7 @@ export default async function EndpointsPage({ searchParams }: PageProps<"/endpoi
           <ErrorState error={page.error} />
         ) : page.data.data.length === 0 && !cursor ? (
           <EmptyState
-            icon={WebhookIcon}
+            icon={<WebhookIcon />}
             title="No endpoints yet"
             description="Add an endpoint to start receiving events. Each one gets its own signing secret."
             action={<EndpointFormDialog mode="create" />}

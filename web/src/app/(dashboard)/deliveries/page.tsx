@@ -68,7 +68,7 @@ export default async function DeliveriesPage({ searchParams }: PageProps<"/deliv
           <ErrorState error={page.error} />
         ) : page.data.data.length === 0 ? (
           <EmptyState
-            icon={ActivityIcon}
+            icon={<ActivityIcon />}
             title={filtered ? "No deliveries match these filters" : "No deliveries yet"}
             description={filtered ? "Try other statuses or a wider date range." : "Deliveries are created when an ingested event matches an endpoint."}
           />

@@ -12,18 +12,21 @@ export function EmptyState({
   title,
   description,
   action,
-  icon: Icon = InboxIcon,
+  icon = <InboxIcon />,
   className,
 }: {
   title: string;
   description?: React.ReactNode;
   action?: React.ReactNode;
-  icon?: React.ComponentType<{ className?: string }>;
+  /** A rendered element: Server Components can't pass component functions to this one. */
+  icon?: React.ReactNode;
   className?: string;
 }) {
   return (
     <div className={cn("flex flex-col items-center justify-center gap-2 px-6 py-14 text-center", className)}>
-      <Icon className="size-5 text-muted-foreground" aria-hidden />
+      <span className="text-muted-foreground [&_svg]:size-5" aria-hidden>
+        {icon}
+      </span>
       <p className="text-sm font-medium">{title}</p>
       {description && <p className="max-w-sm text-sm text-muted-foreground">{description}</p>}
       {action && <div className="mt-2">{action}</div>}
