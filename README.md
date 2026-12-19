@@ -74,7 +74,7 @@ Next.js 16 + TypeScript + Tailwind CSS v4 + shadcn/ui + Geist + GSAP Â· Docker Â
 
 ## Getting started
 
-Prerequisites: Go 1.27+, GNU make, and Docker *or* a Neon account. On Windows, run `make` from Git Bash.
+Prerequisites: Go 1.27+, GNU make, and Docker *or* a Neon account. On Windows, run `make` from Git Bash. From PowerShell, `make run-api` fails with `DATABASE_URL: must be a postgres:// or postgresql:// URL` if `.env` has quoted values.
 
 ```bash
 make env                 # create .env with a random HOOKRELAY_ENCRYPTION_KEY
